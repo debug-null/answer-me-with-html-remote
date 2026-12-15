@@ -35,7 +35,7 @@ import { readEmbeddedCode, MAX_CODE_LINES, LONG_CODE_LINES } from './code.js';
 import { languageIds } from './languages/registry.js';
 import { runServe, serveLink, DEFAULT_PORT } from './serve.js';
 import { startRemoteServer, REMOTE_DEFAULT_PORT, RemoteError } from './remote-server.js';
-import { publishPage } from './publish.js';
+import { publishPage, checkPublishToken, normalizePublishUrl, PublishError } from './publish.js';
 import { EXPLORER_HELP } from './explorer.js';
 
 const MAX_LISTED_WARNINGS = 20;
@@ -56,6 +56,7 @@ Usage:
   am config [set <key> <value> | get <key> | reset [key]]  show or change settings
   am serve  [--port 8765] [--lan | --tailscale | --public-url <origin>] [--secret-file <path>]  serve pages over http on 127.0.0.1 (--lan: on the local network; --tailscale: on your tailnet only); am render then prints a link:
   am publish <page.html>                          upload a rendered page to the configured remote publishing service
+  am remote login <origin>                        paste or pipe the publish token once to configure remote publishing
   am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]
                                                   run the self-hosted remote publishing and management service
   am clean  [--days 30] [--all] [--dry-run]       delete old pages, videos and saved drafts, and the voice-over cache
@@ -299,7 +300,7 @@ export async function main(argv, io = {}) {
     case 'video': return withSource(arg, io, fail, (src, _baseDir, from) => cmdVideo(src, opts, ctx, from));
     case 'export': return cmdExport(arg, opts, ctx);
     case 'publish': return cmdPublish(arg, ctx);
-    case 'remote': return cmdRemote(arg, opts, ctx);
+    case 'remote': return cmdRemote(arg, rest[0], opts, ctx);
     case 'lint': return withSource(arg, io, fail, (src) => cmdLint(src, opts, { print, fail }));
     case 'config': return cmdConfig([arg, ...rest].filter((x) => x !== undefined), ctx);
     case 'theme': return cmdTheme(arg, rest[0], opts, ctx);
@@ -1046,12 +1047,12 @@ async function cmdPublish(arg, ctx) {
   }
   const config = loadConfig(ctx);
   if (!config.values.publish_url) {
-    fail('✗ Remote publishing is not configured: run am config set publish_url <origin> and am config set publish_token <token>');
+    fail('✗ Remote publishing is not configured: run am remote login <origin> and paste the publish token');
     return 2;
   }
   const token = env.AM_PUBLISH_TOKEN || config.values.publish_token;
   if (!token) {
-    fail('✗ Remote publishing needs a token: run am config set publish_token <token> or set AM_PUBLISH_TOKEN');
+    fail('✗ Remote publishing needs a token: run am remote login <origin> or set AM_PUBLISH_TOKEN');
     return 2;
   }
   try {
@@ -1077,9 +1078,76 @@ function readOrCreateRemoteToken(dataDir, name, label) {
   return { token, file, created: true };
 }
 
-async function cmdRemote(action, opts, { print, fail, env, io }) {
+async function readPublishToken(io) {
+  const input = io.stdin ?? process.stdin;
+  const output = io.stderr ?? process.stderr;
+  output.write('Publish token: ');
+  return await new Promise((resolve, reject) => {
+    let text = '';
+    let settled = false;
+    const cleanup = () => {
+      input.off?.('data', onData);
+      input.off?.('end', finish);
+      input.off?.('error', fail);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(text.split(/\r?\n/, 1)[0].trim());
+    };
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const onData = (chunk) => {
+      text += String(chunk);
+      if (/\r?\n/.test(text)) finish();
+    };
+    input.on('data', onData);
+    input.once('end', finish);
+    input.once('error', fail);
+    input.resume?.();
+  });
+}
+
+async function cmdRemoteLogin(originArg, { print, fail, env, io, themes }) {
+  if (!originArg) {
+    fail('✗ Usage: am remote login <origin>\n  Paste the publish token when prompted, or pipe it: cat remote-data/publish-token | am remote login <origin>');
+    return 2;
+  }
+  let origin;
+  try {
+    origin = normalizePublishUrl(originArg);
+  } catch (e) {
+    fail(`✗ ${e.message}`);
+    return 2;
+  }
+  const token = await readPublishToken(io);
+  if (token.length < 16) {
+    fail('✗ The publish token must contain at least 16 characters');
+    return 2;
+  }
+  try {
+    await checkPublishToken(origin, { token, fetchImpl: io.fetch });
+  } catch (e) {
+    if (!(e instanceof PublishError)) throw e;
+    fail(`✗ Remote login failed: ${e.message}`);
+    return 1;
+  }
+  setConfig('publish_url', origin, env, themes);
+  setConfig('publish_token', token, env, themes);
+  print(`✓ Remote publishing configured for ${origin}`);
+  print('  New renders, videos and patches will publish by default. Use --no-publish to skip one run.');
+  return 0;
+}
+
+async function cmdRemote(action, target, opts, { print, fail, env, io, themes }) {
+  if (action === 'login') return await cmdRemoteLogin(target, { print, fail, env, io, themes });
   if (action !== 'serve') {
-    fail('✗ Usage: am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]');
+    fail('✗ Usage: am remote login <origin> | am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]');
     return 2;
   }
   if (opts.port !== undefined && !(/^\d+$/.test(opts.port.trim()) && Number(opts.port) <= 65535)) {
@@ -1107,7 +1175,7 @@ async function cmdRemote(action, opts, { print, fail, env, io }) {
       print(`  data: ${dataDir}`);
       print(stored.file ? `  admin token file: ${stored.file}` : '  admin token: from AM_REMOTE_TOKEN');
       print(publishStored.file ? `  publish token file: ${publishStored.file}` : publishStored === stored ? '  publish token: same as the admin token' : '  publish token: from AM_REMOTE_PUBLISH_TOKEN');
-      print(`  configure publishers: am config set publish_url ${srv.baseUrl}; am config set publish_token <publish-token>`);
+      print(`  configure publishers: am remote login ${srv.baseUrl}   # paste or pipe the publish token`);
       const insecurePublic = srv.baseUrl.startsWith('http://') && !/^http:\/\/(127\.|localhost|\[::1\])/.test(srv.baseUrl);
       if (host === '0.0.0.0' || insecurePublic) print('  WARNING: use HTTPS in production; page links are secrets, but HTTP traffic is not encrypted');
     });

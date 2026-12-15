@@ -84,6 +84,7 @@ test('remote service: a publish token can upload but cannot list or delete', asy
   });
   assert.equal(uploaded.status, 200);
   const { id } = await uploaded.json();
+  assert.equal((await api('/api/auth/publish', { headers: { authorization: 'Bearer publish-only-token' } })).status, 200);
   assert.equal((await api('/api/pages', { headers: { authorization: 'Bearer publish-only-token' } })).status, 401);
   assert.equal((await api(`/api/pages/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer publish-only-token' } })).status, 401);
   assert.equal((await api(`/p/${id}`)).status, 200);
@@ -219,7 +220,7 @@ test('cli: am publish uploads an existing page and reports configuration problem
 
   const unconfigured = await runCli(['publish', file]);
   assert.equal(unconfigured.code, 2);
-  assert.match(unconfigured.err, /publish_url/);
+  assert.match(unconfigured.err, /am remote login/);
 
   writeFileSync(join(home, 'config.json'), JSON.stringify({ publish_url: srv.baseUrl, publish_token: TOKEN }));
   const published = await runCli(['publish', file]);
@@ -227,6 +228,30 @@ test('cli: am publish uploads an existing page and reports configuration problem
   const link = published.out.match(/^✓ (http:\/\/\S+)$/m)?.[1];
   assert.ok(link, published.out);
   assert.equal((await fetch(link)).status, 200);
+});
+
+test('cli: am remote login validates the token, stores it secretly and enables publishing', async () => {
+  const login = await runCli(['remote', 'login', srv.baseUrl], { stdin: `${TOKEN}\n` });
+  assert.equal(login.code, 0, login.err);
+  assert.match(login.out, new RegExp(`Remote publishing configured for ${srv.baseUrl.replace(/[/.:]/g, '\\$&')}`));
+  assert.doesNotMatch(`${login.out}${login.err}`, new RegExp(TOKEN));
+
+  const url = await runCli(['config', 'get', 'publish_url']);
+  assert.equal(url.out.trim(), srv.baseUrl);
+  const token = await runCli(['config', 'get', 'publish_token']);
+  assert.equal(token.out.trim(), '(set)');
+
+  const rendered = await runCli(['render', '-'], { stdin: '---\ntitle: Login Publish\n---\n## A\nHello.\n' });
+  assert.equal(rendered.code, 0, rendered.err);
+  assert.match(rendered.out, /^ {2}remote: http:\/\//m);
+});
+
+test('cli: am remote login rejects a wrong token without saving it', async () => {
+  const login = await runCli(['remote', 'login', srv.baseUrl], { stdin: 'wrong-token-123456\n' });
+  assert.equal(login.code, 1);
+  assert.match(login.err, /rejected the publish token/);
+  const url = await runCli(['config', 'get', 'publish_url']);
+  assert.equal(url.out.trim(), '');
 });
 
 test('cli: config never prints the publish token', async () => {

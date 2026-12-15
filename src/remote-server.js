@@ -271,6 +271,13 @@ async function handle(req, res, { store, token, publishToken, secureCookie = fal
     return htmlReply(res, 200, dashboard(store.list(), url.searchParams.get('q') ?? ''), method);
   }
 
+  if (path === '/api/auth/publish') {
+    if (!publishBearer(req, token, publishToken)) return json(res, 401, { error: 'Missing or invalid bearer token' }, method);
+    if (method === 'GET' || method === 'HEAD') return json(res, 200, { ok: true }, method);
+    res.setHeader('Allow', 'GET, HEAD');
+    return json(res, 405, { error: 'Method not allowed' }, method);
+  }
+
   if (path === '/api/pages') {
     if (method === 'POST') {
       if (!publishBearer(req, token, publishToken)) return json(res, 401, { error: 'Missing or invalid bearer token' }, method);

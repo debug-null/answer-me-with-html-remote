@@ -176,7 +176,7 @@ Server -> Client: SYN-ACK
 
 `am remote serve` 会启动一个小型自托管服务，保存生成页面的副本。和 `am serve` 不同，即使生成页面的机器离线，页面仍然可以访问。首次启动会在数据目录里创建 `admin-token` 和 `publish-token`；也可以用 `AM_REMOTE_TOKEN` 和 `AM_REMOTE_PUBLISH_TOKEN` 提供。
 
-在每台要发布的机器上运行 `am config set publish_url <origin>` 和 `am config set publish_token <publish-token>`。配置之后，`am render`、`am video` 和 `am patch` 默认都会上传，并打印 `remote:` 链接。单次跳过用 `--no-publish`，暂停发布用 `am config set publish off`，上传旧页面用 `am publish <page.html>`。
+每台要发布的机器只需要运行一次 `am remote login <origin>`，按提示粘贴或用管道传入 publish token。配置之后，`am render`、`am video` 和 `am patch` 默认都会上传，并打印 `remote:` 链接。单次跳过用 `--no-publish`，暂停发布用 `am config set publish off`，上传旧页面用 `am publish <page.html>`。
 
 在浏览器里打开服务地址，用 admin token 登录，就能搜索、打开和删除页面。页面链接是秘密的 capability link：拿到链接的人都能读那一页，但服务没有公开列表。生产环境请放在 HTTPS 后面。细节和安全说明见[参考](docs/reference.zh-CN.md#远程发布页面)。
 

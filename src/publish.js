@@ -33,11 +33,37 @@ function titleFrom(html, fallback) {
   return heading || fallback;
 }
 
+async function remoteFetch(path, origin, token, fetchImpl, timeout, init = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    return await fetchImpl(new URL(path, origin), {
+      ...init,
+      headers: { ...init.headers, authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+  } catch (e) {
+    throw new PublishError(e.name === 'AbortError' ? `The remote service did not answer within ${Math.round(timeout / 1000)} seconds` : `Cannot reach the remote service: ${e.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function checkPublishToken(baseUrl, { token, fetchImpl = fetch, timeout = 15000 } = {}) {
+  const origin = normalizePublishUrl(baseUrl);
+  if (!origin) throw new PublishError('Remote publishing needs publish_url');
+  if (!token) throw new PublishError('Remote publishing needs a publish token');
+  const res = await remoteFetch('/api/auth/publish', origin, token, fetchImpl, timeout);
+  if (res.status === 401) throw new PublishError('The remote service rejected the publish token');
+  if (!res.ok) throw new PublishError(`The remote service answered with status ${res.status}`);
+  return true;
+}
+
 // Upload one rendered HTML file. The service upserts by name, so patching the same local file updates the same remote page.
 export async function publishPage(file, { baseUrl, token, name: publishName, fetchImpl = fetch, timeout = 15000 } = {}) {
   const origin = normalizePublishUrl(baseUrl);
-  if (!origin) throw new PublishError('Remote publishing needs publish_url (am config set publish_url <origin>)');
-  if (!token) throw new PublishError('Remote publishing needs a token (am config set publish_token <token> or AM_PUBLISH_TOKEN)');
+  if (!origin) throw new PublishError('Remote publishing needs publish_url (run am remote login <origin>)');
+  if (!token) throw new PublishError('Remote publishing needs a token (run am remote login <origin> or set AM_PUBLISH_TOKEN)');
   const html = readFileSync(file, 'utf8');
   const page = readPage(html);
   const name = publishName ?? basename(file).replace(/\.html?$/i, '');

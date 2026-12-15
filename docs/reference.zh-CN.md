@@ -609,14 +609,14 @@ am remote serve --port 8780 --data /var/lib/answer-pages --host 127.0.0.1 --publ
 - admin token 用于打开 `/` 的管理界面：登录、搜索、打开和删除页面。`GET /api/pages` 和 `DELETE /api/pages/<id>` 也使用它作为 bearer token。
 - publish token 只能上传页面（`POST /api/pages`），不能列出或删除页面。但它可以覆盖同名的已有页面，所以应把它视为对整个集合的写权限，而不是只能追加的无害密钥。
 
-配置每台要发布页面的机器或 Agent：
+每台要发布页面的机器或 Agent 只需要配置一次：
 
 ````bash
-am config set publish_url https://pages.example.com
-am config set publish_token <publish-token>
+am remote login https://pages.example.com
+# 出现提示后粘贴 publish token
 ````
 
-`publish_url` 只能是 `http://` 或 `https://` origin，不能带路径。`AM_PUBLISH_TOKEN` 会在当前环境中覆盖配置里的 token。两者配置好后，`am render`、`am video` 和 `am patch` 默认都会上传，并在本地路径后打印 `remote: <url>`；Agent 会在回复里使用这个远程链接。单次跳过加 `--no-publish`；保留服务配置但暂停发布用 `am config set publish off`；上传旧页面用 `am publish <page.html>`。
+也可以把 token 通过管道传入；服务和发布端在同一台机器时，例如 `cat remote-data/publish-token | am remote login http://127.0.0.1:8780`。`am remote login` 会先向服务验证 token，再把它存进仅拥有者可读的配置文件，且不会把 token 打印回来。`publish_url` 只能是 `http://` 或 `https://` origin，不能带路径。`AM_PUBLISH_TOKEN` 会在当前环境中覆盖配置里的 token。两者配置好后，`am render`、`am video` 和 `am patch` 默认都会上传，并在本地路径后打印 `remote: <url>`；Agent 会在回复里使用这个远程链接。单次跳过加 `--no-publish`；保留服务配置但暂停发布用 `am config set publish off`；上传旧页面用 `am publish <page.html>`。
 
 发布是后处理：网络失败、token 错误或服务端异常会打印 `! Remote publish failed: …`，但不会把已经成功生成的本地页面变成失败。上传的 HTML 上限是 32 MiB（不计 JSON 编码开销）。
 

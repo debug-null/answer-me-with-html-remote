@@ -609,14 +609,14 @@ am remote serve --port 8780 --data /var/lib/answer-pages --host 127.0.0.1 --publ
 - The admin token opens the dashboard at `/`: sign in, search pages, open them and delete them. `GET /api/pages` and `DELETE /api/pages/<id>` use it as a bearer token.
 - The publish token can only upload pages (`POST /api/pages`). It cannot list or delete pages. It can replace an existing page with the same page name, so treat it as write access to the collection, not as a harmless append-only key.
 
-Configure each machine or agent that publishes pages:
+Configure each machine or agent that publishes pages once:
 
 ````bash
-am config set publish_url https://pages.example.com
-am config set publish_token <publish-token>
+am remote login https://pages.example.com
+# paste the publish token when prompted
 ````
 
-`publish_url` is an `http://` or `https://` origin only, with no path. `AM_PUBLISH_TOKEN` overrides the configured token in one environment. Once both are set, `am render`, `am video` and `am patch` upload by default and print `remote: <url>` after the local path. The agent uses that remote link in its reply. Add `--no-publish` to skip one run, or `am config set publish off` to pause publishing without removing the service settings. `am publish <page.html>` uploads an older page once.
+The token can also be piped, for example `cat remote-data/publish-token | am remote login http://127.0.0.1:8780` when the service and publisher are on the same machine. `am remote login` checks the token with the service, stores it in the private config file and never prints it back. `publish_url` is an `http://` or `https://` origin only, with no path. `AM_PUBLISH_TOKEN` overrides the configured token in one environment. Once both are set, `am render`, `am video` and `am patch` upload by default and print `remote: <url>` after the local path. The agent uses that remote link in its reply. Add `--no-publish` to skip one run, or `am config set publish off` to pause publishing without removing the service settings. `am publish <page.html>` uploads an older page once.
 
 Publishing is post-processing: a network failure, a wrong token or a full server prints `! Remote publish failed: …`, but does not turn a successful local render into a failure. An upload is limited to 32 MiB of HTML before JSON encoding.
 
