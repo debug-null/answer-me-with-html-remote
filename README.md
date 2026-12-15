@@ -176,6 +176,8 @@ The settings are `open` (open pages in the browser), `theme`, `mode` (light or d
 
 `am remote serve` starts a small self-hosted service that stores copies of generated pages. Unlike `am serve`, it keeps them available when the machine that rendered them is offline. The first start creates an `admin-token` and a `publish-token` in its data directory; `AM_REMOTE_TOKEN` and `AM_REMOTE_PUBLISH_TOKEN` can supply them instead.
 
+For a same-machine test, keep `am remote serve --port 8780 --data ./remote-data` running in one terminal, then run `cat remote-data/publish-token | am remote login http://127.0.0.1:8780` in another. On a trusted LAN, start the service with `--lan` instead and use the LAN origin it prints.
+
 Point each publishing machine at the service once with `am remote login <origin>` and paste or pipe the publish token when prompted. After that, `am render`, `am video` and `am patch` upload by default and print a `remote:` link. Use `--no-publish` for one run, `am config set publish off` to pause publishing, or `am publish <page.html>` to upload an older page.
 
 Open the service origin in a browser and sign in with the admin token to search, open and delete pages. A page link is a secret capability link: anyone who has it can read that page, but there is no public listing. Put the service behind HTTPS in production. Details and security notes: [reference](docs/reference.md#publishing-pages-to-a-remote-service).

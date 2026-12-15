@@ -57,7 +57,7 @@ Usage:
   am serve  [--port 8765] [--lan | --tailscale | --public-url <origin>] [--secret-file <path>]  serve pages over http on 127.0.0.1 (--lan: on the local network; --tailscale: on your tailnet only); am render then prints a link:
   am publish <page.html>                          upload a rendered page to the configured remote publishing service
   am remote login <origin>                        paste or pipe the publish token once to configure remote publishing
-  am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]
+  am remote serve [--port 8780] [--data <dir>] [--host <addr> | --lan] [--public-url <origin>]
                                                   run the self-hosted remote publishing and management service
   am clean  [--days 30] [--all] [--dry-run]       delete old pages, videos and saved drafts, and the voice-over cache
   am theme check <name|file.json> [--no-open]     check a theme's colors and contrast, and render specimen pages
@@ -1147,11 +1147,15 @@ async function cmdRemoteLogin(originArg, { print, fail, env, io, themes }) {
 async function cmdRemote(action, target, opts, { print, fail, env, io, themes }) {
   if (action === 'login') return await cmdRemoteLogin(target, { print, fail, env, io, themes });
   if (action !== 'serve') {
-    fail('✗ Usage: am remote login <origin> | am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]');
+    fail('✗ Usage: am remote login <origin> | am remote serve [--port 8780] [--data <dir>] [--host <addr> | --lan] [--public-url <origin>]');
     return 2;
   }
   if (opts.port !== undefined && !(/^\d+$/.test(opts.port.trim()) && Number(opts.port) <= 65535)) {
     fail('✗ --port needs a number from 0 to 65535 (0 picks a free port)');
+    return 2;
+  }
+  if (opts.host !== undefined && opts.lan) {
+    fail('✗ --host cannot be combined with --lan');
     return 2;
   }
   const cwd = io.cwd ?? process.cwd();

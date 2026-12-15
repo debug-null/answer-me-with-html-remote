@@ -604,7 +604,7 @@ am remote serve --port 8780 --data /var/lib/answer-pages --host 127.0.0.1 --publ
 ````
 
 - `--data` chooses the storage directory. The default is `remote/` inside the data directory (`~/.answer-me-with-html/remote`, moved by `AM_HOME`). Pages and metadata are files under `pages/`.
-- The service listens on `127.0.0.1` by default. Keep that when an HTTPS reverse proxy runs on the same machine; use `--host 0.0.0.0` only when you mean to expose the port directly. `--public-url` is the origin users type in their browser and publishers put in `publish_url`; it does not create TLS or open a port.
+- The service listens on `127.0.0.1` by default. Keep that when an HTTPS reverse proxy runs on the same machine. For a trusted LAN, use `--lan`; the service prints a LAN origin such as `http://192.168.1.20:8780` for `am remote login`. Use `--host 0.0.0.0` only when you mean to expose the port directly. `--public-url` is the origin users type in their browser and publishers put in `publish_url`; it does not create TLS or open a port.
 - On the first start without environment variables, the service creates `admin-token` and `publish-token` in the data directory, each readable only by you (mode 0600). `AM_REMOTE_TOKEN` and `AM_REMOTE_PUBLISH_TOKEN` replace them. When only `AM_REMOTE_TOKEN` is set, the admin token is also the publish token.
 - The admin token opens the dashboard at `/`: sign in, search pages, open them and delete them. `GET /api/pages` and `DELETE /api/pages/<id>` use it as a bearer token.
 - The publish token can only upload pages (`POST /api/pages`). It cannot list or delete pages. It can replace an existing page with the same page name, so treat it as write access to the collection, not as a harmless append-only key.

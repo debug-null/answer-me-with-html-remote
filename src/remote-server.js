@@ -6,7 +6,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { esc } from './svg/text.js';
-import { SANDBOX } from './serve.js';
+import { SANDBOX, lanIPv4Addresses } from './serve.js';
 
 export const REMOTE_DEFAULT_PORT = 8780;
 export const MAX_REMOTE_PAGE_BYTES = 32 * 1024 * 1024;
@@ -343,7 +343,13 @@ export async function startRemoteServer({ dataDir, token, publishToken, port = R
     server.listen(port, host, done);
   });
   const actual = server.address().port;
-  const shownHost = host === '0.0.0.0' ? '127.0.0.1' : host;
+  const lanAddresses = host === '0.0.0.0' ? lanIPv4Addresses() : [];
+  if (host === '0.0.0.0' && !publicOrigin && !lanAddresses.length) {
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+    throw new RemoteError('Listening on 0.0.0.0 needs at least one active non-loopback IPv4 interface, or use --public-url');
+  }
+  const shownHost = host === '0.0.0.0' ? lanAddresses[0] : host;
   const baseUrl = publicOrigin ?? `http://${shownHost}:${actual}`;
   let closed;
   const close = () => {

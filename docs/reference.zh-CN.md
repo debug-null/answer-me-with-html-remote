@@ -604,7 +604,7 @@ am remote serve --port 8780 --data /var/lib/answer-pages --host 127.0.0.1 --publ
 ````
 
 - `--data` 选择存储目录。默认是数据目录下的 `remote/`（通常是 `~/.answer-me-with-html/remote`，可被 `AM_HOME` 移动）。页面和元数据保存在其中的 `pages/` 目录。
-- 服务默认只监听 `127.0.0.1`。如果 HTTPS 反向代理在同一台机器上，保持默认即可；只有确实想直接暴露端口时才用 `--host 0.0.0.0`。`--public-url` 是用户在浏览器里打开、发布端写进 `publish_url` 的 origin；它不会创建 TLS，也不会自己开放端口。
+- 服务默认只监听 `127.0.0.1`。如果 HTTPS 反向代理在同一台机器上，保持默认即可。可信局域网里用 `--lan`；服务会打印类似 `http://192.168.1.20:8780` 的局域网地址，供 `am remote login` 使用。只有确实想直接暴露端口时才用 `--host 0.0.0.0`。`--public-url` 是用户在浏览器里打开、发布端写进 `publish_url` 的 origin；它不会创建 TLS，也不会自己开放端口。
 - 首次启动且没有环境变量时，服务会在数据目录创建 `admin-token` 和 `publish-token`，权限都是 0600。`AM_REMOTE_TOKEN` 和 `AM_REMOTE_PUBLISH_TOKEN` 可以替代这两个文件。只设置 `AM_REMOTE_TOKEN` 时，admin token 同时也是 publish token。
 - admin token 用于打开 `/` 的管理界面：登录、搜索、打开和删除页面。`GET /api/pages` 和 `DELETE /api/pages/<id>` 也使用它作为 bearer token。
 - publish token 只能上传页面（`POST /api/pages`），不能列出或删除页面。但它可以覆盖同名的已有页面，所以应把它视为对整个集合的写权限，而不是只能追加的无害密钥。

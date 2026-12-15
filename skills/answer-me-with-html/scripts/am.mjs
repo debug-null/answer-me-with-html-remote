@@ -15782,7 +15782,13 @@ async function startRemoteServer({ dataDir, token, publishToken, port = REMOTE_D
     server.listen(port, host, done);
   });
   const actual = server.address().port;
-  const shownHost = host === "0.0.0.0" ? "127.0.0.1" : host;
+  const lanAddresses = host === "0.0.0.0" ? lanIPv4Addresses() : [];
+  if (host === "0.0.0.0" && !publicOrigin && !lanAddresses.length) {
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+    throw new RemoteError("Listening on 0.0.0.0 needs at least one active non-loopback IPv4 interface, or use --public-url");
+  }
+  const shownHost = host === "0.0.0.0" ? lanAddresses[0] : host;
   const baseUrl = publicOrigin ?? `http://${shownHost}:${actual}`;
   let closed;
   const close = () => {
@@ -15906,7 +15912,7 @@ Usage:
   am serve  [--port 8765] [--lan | --tailscale | --public-url <origin>] [--secret-file <path>]  serve pages over http on 127.0.0.1 (--lan: on the local network; --tailscale: on your tailnet only); am render then prints a link:
   am publish <page.html>                          upload a rendered page to the configured remote publishing service
   am remote login <origin>                        paste or pipe the publish token once to configure remote publishing
-  am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]
+  am remote serve [--port 8780] [--data <dir>] [--host <addr> | --lan] [--public-url <origin>]
                                                   run the self-hosted remote publishing and management service
   am clean  [--days 30] [--all] [--dry-run]       delete old pages, videos and saved drafts, and the voice-over cache
   am theme check <name|file.json> [--no-open]     check a theme's colors and contrast, and render specimen pages
@@ -16877,11 +16883,15 @@ async function cmdRemoteLogin(originArg, { print, fail, env, io, themes: themes2
 async function cmdRemote(action, target, opts, { print, fail, env, io, themes: themes2 }) {
   if (action === "login") return await cmdRemoteLogin(target, { print, fail, env, io, themes: themes2 });
   if (action !== "serve") {
-    fail("\u2717 Usage: am remote login <origin> | am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]");
+    fail("\u2717 Usage: am remote login <origin> | am remote serve [--port 8780] [--data <dir>] [--host <addr> | --lan] [--public-url <origin>]");
     return 2;
   }
   if (opts.port !== void 0 && !(/^\d+$/.test(opts.port.trim()) && Number(opts.port) <= 65535)) {
     fail("\u2717 --port needs a number from 0 to 65535 (0 picks a free port)");
+    return 2;
+  }
+  if (opts.host !== void 0 && opts.lan) {
+    fail("\u2717 --host cannot be combined with --lan");
     return 2;
   }
   const cwd = io.cwd ?? process.cwd();
