@@ -70,7 +70,7 @@ function validKind(kind) {
 }
 
 function validName(name) {
-  return typeof name === 'string' && name.length > 0 && name.length <= 160 && !/[/\\\0]/.test(name);
+  return typeof name === 'string' && name.length > 0 && name.length <= 160 && !/[/\\\x00-\x1f\x7f]/.test(name);
 }
 
 // File-backed storage. One .html plus one .json per page keeps writes small and atomic enough for a self-hosted service.

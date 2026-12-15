@@ -15540,7 +15540,7 @@ function validKind(kind2) {
   return kind2 === "video" ? "video" : "page";
 }
 function validName(name2) {
-  return typeof name2 === "string" && name2.length > 0 && name2.length <= 160 && !/[/\\\0]/.test(name2);
+  return typeof name2 === "string" && name2.length > 0 && name2.length <= 160 && !/[/\\\x00-\x1f\x7f]/.test(name2);
 }
 var RemoteStore = class {
   constructor(dataDir) {
