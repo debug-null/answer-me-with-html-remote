@@ -622,6 +622,8 @@ am config set publish_token <publish-token>
 
 服务按本地页面文件名（去掉 `.html`）做 upsert。`am patch` 文件名不变，所以会更新同一个远程页面，URL 保持稳定。`am render --replace` 会写出新的带时间戳的本地文件，但发布时仍使用被替换页面的名字。两台互不相关的机器如果故意使用相同的 `-o` 文件名，就会互相覆盖远程页面。
 
+上传后的副本是静态页面。之后的 patch 不会让它自动刷新；和 `am serve` 不同，它也没有服务端的 Reply/评论状态——在 opaque-origin sandbox 中，这些交互只保留到页面关闭。重新打开副本时总会读到最新上传的 HTML。
+
 安全说明：
 
 - 页面 URL 是 `/p/<随机 id>`。它是 capability link：拿到链接的人都能读那一页；服务没有公开列表，查看页面也不需要 admin token。分享页面链接时要按页面内容本身的敏感程度处理。

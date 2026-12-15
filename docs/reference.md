@@ -622,6 +622,8 @@ Publishing is post-processing: a network failure, a wrong token or a full server
 
 The service upserts by the local page file name without `.html`. `am patch` keeps the same file name, so it updates the same remote page and its URL stays stable. `am render --replace` writes a new timestamped local file, but publishes it under the replaced page's name for the same reason. Two unrelated machines that deliberately use the same `-o` file name replace each other's remote page.
 
+The uploaded copy is static. It does not live-reload after a later patch, and unlike `am serve` it has no server-side Reply/comment state; in its opaque-origin sandbox those interactions last only while the copy stays open. A newly opened copy always has the newest uploaded HTML.
+
 Security notes:
 
 - A page URL is `/p/<random-id>`. It is a capability link: anyone who has it can read that page, but the service has no public listing and does not require the admin token to view it. Share page links as carefully as the page contents.

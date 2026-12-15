@@ -92,7 +92,7 @@ export class RemoteStore {
         // A half-written or damaged metadata file is ignored; the dashboard should keep working.
       }
     }
-    return items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return items.sort((a, b) => String(b.updatedAt ?? b.createdAt).localeCompare(String(a.updatedAt ?? a.createdAt)));
   }
 
   read(id) {
@@ -147,7 +147,12 @@ export class RemoteStore {
 function parseCookies(header = '') {
   return Object.fromEntries(header.split(';').map((part) => {
     const i = part.indexOf('=');
-    return i === -1 ? null : [part.slice(0, i).trim(), decodeURIComponent(part.slice(i + 1).trim())];
+    if (i === -1) return null;
+    try {
+      return [part.slice(0, i).trim(), decodeURIComponent(part.slice(i + 1).trim())];
+    } catch {
+      return [part.slice(0, i).trim(), ''];
+    }
   }).filter(Boolean));
 }
 
@@ -199,7 +204,7 @@ body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f1e
 function dashboard(items, q = '') {
   const needle = q.trim().toLowerCase();
   const shown = needle ? items.filter((item) => `${item.title} ${item.name} ${item.kind}`.toLowerCase().includes(needle)) : items;
-  const rows = shown.map((item) => `<tr><td><a href="${pageUrl(null, item.id)}" target="_blank" rel="noopener">${esc(item.title)}</a><br><small>${esc(item.name)}</small></td><td>${esc(item.kind)}</td><td>${esc(item.updatedAt ?? item.createdAt ?? '')}</td><td>${Math.ceil((item.size ?? 0) / 1024)} KB</td><td><form method="post" action="/delete/${item.id}"><button type="submit">Delete</button></form></td></tr>`).join('\n');
+  const rows = shown.map((item) => `<tr><td><a href="${pageUrl(null, item.id)}" target="_blank" rel="noopener">${esc(item.title)}</a><br><small>${esc(item.name)}</small></td><td>${esc(item.kind)}</td><td>${esc(item.updatedAt ?? item.createdAt ?? '')}</td><td>${Math.ceil((item.size ?? 0) / 1024)} KB</td><td><details><summary>Delete</summary><form method="post" action="/delete/${item.id}"><button type="submit">Confirm delete</button></form></details></td></tr>`).join('\n');
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Published pages</title><style>
 body{margin:0;background:#f5f1e8;color:#1f2937;font-family:system-ui,sans-serif}main{max-width:1100px;margin:0 auto;padding:28px}header{display:flex;gap:1rem;align-items:end;justify-content:space-between}h1{font-size:1.5rem;margin:0}p{color:#57534e}form{margin:0}input{padding:.55rem;border:1px solid #a8a29e;border-radius:8px}button{padding:.45rem .65rem;border:1px solid #a8a29e;border-radius:7px;background:white;cursor:pointer}table{width:100%;margin-top:1rem;border-collapse:collapse;background:white;border-radius:10px;overflow:hidden;box-shadow:0 8px 24px #0001}th,td{padding:.75rem;border-bottom:1px solid #e7e5e4;text-align:left;vertical-align:top}th{font-size:.85rem;color:#57534e;background:#fafaf9}small{color:#78716c}.empty{padding:2rem;text-align:center;color:#78716c}.top{display:flex;gap:.5rem;align-items:center}</style></head><body><main><header><div><h1>Published pages</h1><p>${items.length} page${items.length === 1 ? '' : 's'} stored on this service.</p></div><form method="post" action="/logout"><button type="submit">Sign out</button></form></header><form class="top" method="get" action="/"><input name="q" value="${esc(q)}" placeholder="Search title, file or kind"><button type="submit">Search</button></form><table><thead><tr><th>Page</th><th>Kind</th><th>Updated</th><th>Size</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">No published pages.</td></tr>`}</tbody></table></main></body></html>`;
 }
@@ -210,6 +215,9 @@ async function apiSave(req, res, store, method) {
     body = JSON.parse(await readBody(req, MAX_REMOTE_PAGE_BYTES + 1024 * 1024));
   } catch (e) {
     return json(res, e.status === 413 ? 413 : 400, { error: e.status === 413 ? 'Page too large' : 'Invalid JSON' }, method);
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.html !== 'string') {
+    return json(res, 400, { error: 'Expected a JSON object with an html string' }, method);
   }
   try {
     const file = cleanText(body.file, 'page.html', 240);

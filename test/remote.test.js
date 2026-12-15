@@ -55,6 +55,13 @@ test('remote service: upload, public view, list and delete with the admin token'
   const scripted = await api(saved.url, { headers: { 'sec-fetch-dest': 'script' } });
   assert.equal(scripted.status, 404);
 
+  const invalid = await api('/api/pages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+    body: 'null',
+  });
+  assert.equal(invalid.status, 400);
+
   const list = await api('/api/pages', { headers: { authorization: `Bearer ${TOKEN}` } });
   assert.equal(list.status, 200);
   const body = await list.json();
@@ -112,6 +119,7 @@ test('remote service: dashboard login, search and delete use the cookie', async 
   const html = await dashboard.text();
   assert.match(html, /Remote Test<\/a>/);
   assert.match(html, /dashboard-test/);
+  assert.match(html, /Confirm delete/);
 
   const denied = await api(`/delete/${saved.id}`, { method: 'POST', redirect: 'manual' });
   assert.equal(denied.status, 404);
