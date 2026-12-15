@@ -170,7 +170,15 @@ Server -> Client: SYN-ACK
 | 任意 Agent | `/answer-me-with-html config open off`，或者直接说"别再自动弹浏览器了" |
 | 终端 | `am config` 查看，`am config set open off` 修改，`am config reset` 恢复默认 |
 
-配置项有 `open`（自动打开浏览器）、`theme`、`mode`（亮色或暗色）、`style`（写作检查）、`scale`（页面文字大小，图表跟着变大）、`resize`（读者调整页面宽度）、`pages_dir`（页面输出目录）、`update_check`、`close_after_reply`（复制回复后关闭标签页）和 `voice`（视频配音）。默认值和可选值见[参考](docs/reference.zh-CN.md#配置)。
+配置项有 `open`（自动打开浏览器）、`theme`、`mode`（亮色或暗色）、`style`（写作检查）、`scale`（页面文字大小，图表跟着变大）、`resize`（读者调整页面宽度）、`pages_dir`（页面输出目录）、`update_check`、`close_after_reply`（复制回复后关闭标签页）、`voice`（视频配音）、`publish`、`publish_url` 和 `publish_token`（远程发布）。默认值和可选值见[参考](docs/reference.zh-CN.md#配置)。
+
+## 远程发布
+
+`am remote serve` 会启动一个小型自托管服务，保存生成页面的副本。和 `am serve` 不同，即使生成页面的机器离线，页面仍然可以访问。首次启动会在数据目录里创建 `admin-token` 和 `publish-token`；也可以用 `AM_REMOTE_TOKEN` 和 `AM_REMOTE_PUBLISH_TOKEN` 提供。
+
+在每台要发布的机器上运行 `am config set publish_url <origin>` 和 `am config set publish_token <publish-token>`。配置之后，`am render`、`am video` 和 `am patch` 默认都会上传，并打印 `remote:` 链接。单次跳过用 `--no-publish`，暂停发布用 `am config set publish off`，上传旧页面用 `am publish <page.html>`。
+
+在浏览器里打开服务地址，用 admin token 登录，就能搜索、打开和删除页面。页面链接是秘密的 capability link：拿到链接的人都能读那一页，但服务没有公开列表。生产环境请放在 HTTPS 后面。细节和安全说明见[参考](docs/reference.zh-CN.md#远程发布页面)。
 
 ## 高频模式（推荐）
 

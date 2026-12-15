@@ -6,11 +6,13 @@ const skill = readFileSync(new URL('../skills/answer-me-with-html/SKILL.md', imp
 const reply = skill.slice(skill.indexOf('5. Reply in the terminal'), skill.indexOf('\nWhen a page already exists'));
 const lines = reply.split('\n');
 
-test('page links: a served URL takes priority over host-specific local links', () => {
-  const served = lines.findIndex((line) => line.includes('If the render output has a `link:` line'));
+test('page links: remote and served URLs take priority over host-specific local links', () => {
+  const remote = lines.findIndex((line) => line.includes('If the render output has a `remote:` line'));
+  const served = lines.findIndex((line) => line.includes('render output has a `link:` line'));
   const harness = lines.findIndex((line) => line.includes('Otherwise, in DeepSeek Harness'));
   const fallback = lines.findIndex((line) => line.includes('In other hosts'));
-  assert.ok(served >= 0 && harness > served && fallback > harness, 'choose the served URL before either local-link branch');
+  assert.ok(remote >= 0 && served > remote && harness > served && fallback > harness, 'choose the remote URL, then the served URL, before either local-link branch');
+  assert.match(lines[remote], /skip.*local.*links/);
   assert.match(lines[served], /skip.*local.*links/);
 });
 

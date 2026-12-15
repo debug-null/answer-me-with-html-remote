@@ -170,7 +170,15 @@ Change settings with a slash command. There are no config files to edit by hand.
 | Any agent | `/answer-me-with-html config open off`, or just say "stop opening the browser" |
 | Terminal | `am config` to view, `am config set open off` to change, `am config reset` to restore defaults |
 
-The settings are `open` (open pages in the browser), `theme`, `mode` (light or dark), `style` (writing check), `scale` (text size on the page; diagrams and charts grow with it), `resize` (reader-controlled page width), `pages_dir` (output folder for pages), `update_check`, `close_after_reply` (close the tab after the reply is copied) and `voice` (video narration). Defaults and values: [reference](docs/reference.md#settings).
+The settings are `open` (open pages in the browser), `theme`, `mode` (light or dark), `style` (writing check), `scale` (text size on the page; diagrams and charts grow with it), `resize` (reader-controlled page width), `pages_dir` (output folder for pages), `update_check`, `close_after_reply` (close the tab after the reply is copied), `voice` (video narration), `publish`, `publish_url` and `publish_token` (remote publishing). Defaults and values: [reference](docs/reference.md#settings).
+
+## Remote publishing
+
+`am remote serve` starts a small self-hosted service that stores copies of generated pages. Unlike `am serve`, it keeps them available when the machine that rendered them is offline. The first start creates an `admin-token` and a `publish-token` in its data directory; `AM_REMOTE_TOKEN` and `AM_REMOTE_PUBLISH_TOKEN` can supply them instead.
+
+Point each publishing machine at the service with `am config set publish_url <origin>` and `am config set publish_token <publish-token>`. After that, `am render`, `am video` and `am patch` upload by default and print a `remote:` link. Use `--no-publish` for one run, `am config set publish off` to pause publishing, or `am publish <page.html>` to upload an older page.
+
+Open the service origin in a browser and sign in with the admin token to search, open and delete pages. A page link is a secret capability link: anyone who has it can read that page, but there is no public listing. Put the service behind HTTPS in production. Details and security notes: [reference](docs/reference.md#publishing-pages-to-a-remote-service).
 
 ## Always-on mode (recommended)
 

@@ -34,6 +34,8 @@ import { readEmbeddedImages } from './images.js';
 import { readEmbeddedCode, MAX_CODE_LINES, LONG_CODE_LINES } from './code.js';
 import { languageIds } from './languages/registry.js';
 import { runServe, serveLink, DEFAULT_PORT } from './serve.js';
+import { startRemoteServer, REMOTE_DEFAULT_PORT, RemoteError } from './remote-server.js';
+import { publishPage } from './publish.js';
 import { EXPLORER_HELP } from './explorer.js';
 
 const MAX_LISTED_WARNINGS = 20;
@@ -53,6 +55,9 @@ Usage:
   am lint   <file|->  [--style off|80|strict]     run only the STE controlled-writing check
   am config [set <key> <value> | get <key> | reset [key]]  show or change settings
   am serve  [--port 8765] [--lan | --tailscale | --public-url <origin>] [--secret-file <path>]  serve pages over http on 127.0.0.1 (--lan: on the local network; --tailscale: on your tailnet only); am render then prints a link:
+  am publish <page.html>                          upload a rendered page to the configured remote publishing service
+  am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]
+                                                  run the self-hosted remote publishing and management service
   am clean  [--days 30] [--all] [--dry-run]       delete old pages, videos and saved drafts, and the voice-over cache
   am theme check <name|file.json> [--no-open]     check a theme's colors and contrast, and render specimen pages
   am theme add <name> [--use] [--force]           install a theme from the catalog (answer-me-with-html.com/themes/); --use makes it the default
@@ -65,6 +70,7 @@ Usage:
 - Output goes to ~/.answer-me-with-html/pages/ by default (change it with the AM_HOME environment variable).
 - A page with STE, code or ref warnings does not open. Fix the draft and render again with --replace <page>: the earlier page is deleted once the new one is written.
 - Set auto-open, the default theme and more with am config; --open / --no-open apply to this run only.
+- When publish_url is set, every rendered, patched or video page is published by default; --no-publish skips this run.
 - am patch reads the source draft from the page's hidden #am-source, changes only the ## section that --panel names, and writes the page back to the same path.`;
 
 const FORMAT = `Draft format (extended Markdown)
@@ -263,6 +269,9 @@ export async function main(argv, io = {}) {
         tailscale: { type: 'boolean' },
         'public-url': { type: 'string' },
         'secret-file': { type: 'string' },
+        'no-publish': { type: 'boolean' },
+        data: { type: 'string' },
+        host: { type: 'string' },
         all: { type: 'boolean' },
         'dry-run': { type: 'boolean' },
         use: { type: 'boolean' },
@@ -289,6 +298,8 @@ export async function main(argv, io = {}) {
     case 'patch': return cmdPatch(arg, rest[0], opts, ctx);
     case 'video': return withSource(arg, io, fail, (src, _baseDir, from) => cmdVideo(src, opts, ctx, from));
     case 'export': return cmdExport(arg, opts, ctx);
+    case 'publish': return cmdPublish(arg, ctx);
+    case 'remote': return cmdRemote(arg, opts, ctx);
     case 'lint': return withSource(arg, io, fail, (src) => cmdLint(src, opts, { print, fail }));
     case 'config': return cmdConfig([arg, ...rest].filter((x) => x !== undefined), ctx);
     case 'theme': return cmdTheme(arg, rest[0], opts, ctx);
@@ -994,11 +1005,117 @@ function summaryLine(result) {
 // "1 file", "2 files".
 const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
-// Wrap-up after a successful render: print maintenance notices, open the browser per config. io.open can inject the opener.
-function finish(file, opts, config, ctx) {
+// Wrap-up after a successful render: publish when configured, print maintenance notices, open the browser per config.
+// io.open and io.publishPage are test seams. A publishing problem is a warning only: the local page is already written.
+async function finish(file, opts, config, ctx) {
+  // --replace writes a new timestamped file, but it is the same logical page: publish it under the replaced page's name,
+  // so the remote service updates one page instead of keeping the broken draft beside it.
+  const publishName = opts.replace
+    ? basename(opts.replace).replace(/\.html?$/i, '')
+    : basename(file).replace(/\.html?$/i, '');
+  if (!opts['no-publish']) await publishIfConfigured(file, config, ctx, publishName);
   printHints(config, ctx);
   if (shouldOpen(opts, ctx.env, config.values)) (ctx.io.open ?? openFile)(file);
   return 0;
+}
+
+async function publishIfConfigured(file, config, { print, env, io }, name) {
+  const { publish, publish_url, publish_token } = config.values;
+  if (!publish || !publish_url) return null;
+  const token = env.AM_PUBLISH_TOKEN || publish_token;
+  try {
+    const published = await (io.publishPage ?? publishPage)(file, { baseUrl: publish_url, token, name, fetchImpl: io.fetch });
+    print(`  remote: ${published.url}`);
+    return published.url;
+  } catch (e) {
+    print(`! Remote publish failed: ${e.message}`);
+    return null;
+  }
+}
+
+async function cmdPublish(arg, ctx) {
+  const { print, fail, env, io } = ctx;
+  if (!arg) {
+    fail('✗ Missing the page argument: pass the .html file am render wrote');
+    return 2;
+  }
+  const file = resolve(io.cwd ?? process.cwd(), arg);
+  if (!basename(file).endsWith('.html') || !existsSync(file)) {
+    fail(`✗ ${arg} is not an existing .html file: am publish takes a page am render wrote`);
+    return 2;
+  }
+  const config = loadConfig(ctx);
+  if (!config.values.publish_url) {
+    fail('✗ Remote publishing is not configured: run am config set publish_url <origin> and am config set publish_token <token>');
+    return 2;
+  }
+  const token = env.AM_PUBLISH_TOKEN || config.values.publish_token;
+  if (!token) {
+    fail('✗ Remote publishing needs a token: run am config set publish_token <token> or set AM_PUBLISH_TOKEN');
+    return 2;
+  }
+  try {
+    const published = await publishPage(file, { baseUrl: config.values.publish_url, token, fetchImpl: io.fetch });
+    print(`✓ ${published.url}`);
+    return 0;
+  } catch (e) {
+    fail(`✗ Remote publish failed: ${e.message}`);
+    return 1;
+  }
+}
+
+function readOrCreateRemoteToken(dataDir, name, label) {
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const file = join(dataDir, name);
+  if (existsSync(file)) {
+    const token = readFileSync(file, 'utf8').trim();
+    if (token.length < 16) throw new RemoteError(`${file} must contain ${label} of at least 16 characters`);
+    return { token, file, created: false };
+  }
+  const token = randomBytes(32).toString('hex');
+  writeFileSync(file, token, { mode: 0o600, flag: 'wx' });
+  return { token, file, created: true };
+}
+
+async function cmdRemote(action, opts, { print, fail, env, io }) {
+  if (action !== 'serve') {
+    fail('✗ Usage: am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]');
+    return 2;
+  }
+  if (opts.port !== undefined && !(/^\d+$/.test(opts.port.trim()) && Number(opts.port) <= 65535)) {
+    fail('✗ --port needs a number from 0 to 65535 (0 picks a free port)');
+    return 2;
+  }
+  const cwd = io.cwd ?? process.cwd();
+  const dataDir = opts.data ? resolve(cwd, opts.data) : join(amHome(env), 'remote');
+  const port = opts.port === undefined ? REMOTE_DEFAULT_PORT : Number(opts.port);
+  const host = opts.host ?? (opts.lan ? '0.0.0.0' : '127.0.0.1');
+  try {
+    const stored = env.AM_REMOTE_TOKEN ? { token: env.AM_REMOTE_TOKEN, file: null } : readOrCreateRemoteToken(dataDir, 'admin-token', 'an admin token');
+    const publishStored = env.AM_REMOTE_PUBLISH_TOKEN
+      ? { token: env.AM_REMOTE_PUBLISH_TOKEN, file: null }
+      : env.AM_REMOTE_TOKEN
+        ? stored
+        : readOrCreateRemoteToken(dataDir, 'publish-token', 'a publish token');
+    const srv = await startRemoteServer({ dataDir, token: stored.token, publishToken: publishStored.token, port, host, publicUrl: opts['public-url'] });
+    return await new Promise((done) => {
+      const stop = () => srv.close().then(() => done(0));
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+      process.once('SIGHUP', stop);
+      print(`✓ Remote publishing service on ${srv.baseUrl} (Ctrl-C to stop)`);
+      print(`  data: ${dataDir}`);
+      print(stored.file ? `  admin token file: ${stored.file}` : '  admin token: from AM_REMOTE_TOKEN');
+      print(publishStored.file ? `  publish token file: ${publishStored.file}` : publishStored === stored ? '  publish token: same as the admin token' : '  publish token: from AM_REMOTE_PUBLISH_TOKEN');
+      print(`  configure publishers: am config set publish_url ${srv.baseUrl}; am config set publish_token <publish-token>`);
+      const insecurePublic = srv.baseUrl.startsWith('http://') && !/^http:\/\/(127\.|localhost|\[::1\])/.test(srv.baseUrl);
+      if (host === '0.0.0.0' || insecurePublic) print('  WARNING: use HTTPS in production; page links are secrets, but HTTP traffic is not encrypted');
+    });
+  } catch (e) {
+    if (!(e instanceof RemoteError)) throw e;
+    fail(`✗ ${e.message}`);
+    return 1;
+  }
 }
 
 // Notices attached after a successful render (cleanup, update), for the Agent, which asks the user.
@@ -1122,19 +1239,20 @@ function reportError(e, fail) {
   throw e;
 }
 
-const showValue = (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v));
+const showValue = (v, { secret = false } = {}) => (secret && v ? '(set)' : typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v));
 
 function cmdConfig(args, { print, fail, env, themes }) {
   const [action, key, value] = args;
   try {
     if (action === 'set') {
       if (key === undefined || value === undefined) throw new ConfigError('Usage: am config set <key> <value>');
-      print(`✓ ${key} = ${showValue(setConfig(key, value, env, themes))}`);
+      const next = setConfig(key, value, env, themes);
+      print(`✓ ${key} = ${showValue(next, { secret: CONFIG_KEYS[key]?.type === 'secret' })}`);
       return 0;
     }
     if (action === 'get') {
       if (!CONFIG_KEYS[key]) throw new ConfigError(`No setting named "${key}". Available: ${Object.keys(CONFIG_KEYS).join(' | ')}`);
-      print(showValue(readConfig(env, themes).values[key]));
+      print(showValue(readConfig(env, themes).values[key], { secret: CONFIG_KEYS[key].type === 'secret' }));
       return 0;
     }
     if (action === 'reset') {
@@ -1157,8 +1275,10 @@ function cmdConfig(args, { print, fail, env, themes }) {
     const options = spec.type === 'bool' ? 'on | off'
       : spec.type === 'number' ? `${spec.min}–${spec.max}, step ${spec.step}`
         : spec.type === 'path' ? 'a folder path'
-          : configChoices(k, themes).join(' | ');
-    const shown = showValue(values[k]);
+          : spec.type === 'url' ? 'an http(s) origin'
+            : spec.type === 'secret' ? 'a token'
+              : configChoices(k, themes).join(' | ');
+    const shown = showValue(values[k], { secret: spec.type === 'secret' });
     print(`${mark} ${k.padEnd(19)}${shown.length >= 10 ? `${shown} ` : shown.padEnd(10)}${spec.label} (${options})`);
   }
   if (env.AM_NO_OPEN && env.AM_NO_OPEN !== '0') print('Note: the AM_NO_OPEN environment variable is set and overrides the open setting.');

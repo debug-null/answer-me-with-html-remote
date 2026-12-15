@@ -593,6 +593,43 @@ am serve --tailscale  # listen on your Tailscale address only; open the links fr
 - Each page opens in a browser sandbox of its own, so a script in one page cannot read another. Because of that, Reply answers, comments and remarks on an `http://` link are saved to the server as you type, so closing the page and opening the same link again brings them back (see `am serve` below).
 - An open page reloads by itself when its file changes, for example after `am patch` or a new render to the same file, and keeps its scroll position. If you have already answered, commented or marked something on the page, it does not reload; it shows "Page updated · Reload" instead, so you can copy your reply first. The server adds this to the pages it sends, not to the files: a page opened from `file://` does not reload. The page listens on `/e/<token>/<file>` with the token of its own link, and that link carries only "changed", never the page.
 
+## Publishing pages to a remote service
+
+`am remote serve` is a small self-hosted publishing and management service. It stores a copy of each uploaded page, so the page stays available when the machine that rendered it is offline. This is different from `am serve`, which exposes the files on the machine that rendered them and stops serving them when that machine or process stops.
+
+Run it on the machine that hosts the service:
+
+````bash
+am remote serve --port 8780 --data /var/lib/answer-pages --host 127.0.0.1 --public-url https://pages.example.com
+````
+
+- `--data` chooses the storage directory. The default is `remote/` inside the data directory (`~/.answer-me-with-html/remote`, moved by `AM_HOME`). Pages and metadata are files under `pages/`.
+- The service listens on `127.0.0.1` by default. Keep that when an HTTPS reverse proxy runs on the same machine; use `--host 0.0.0.0` only when you mean to expose the port directly. `--public-url` is the origin users type in their browser and publishers put in `publish_url`; it does not create TLS or open a port.
+- On the first start without environment variables, the service creates `admin-token` and `publish-token` in the data directory, each readable only by you (mode 0600). `AM_REMOTE_TOKEN` and `AM_REMOTE_PUBLISH_TOKEN` replace them. When only `AM_REMOTE_TOKEN` is set, the admin token is also the publish token.
+- The admin token opens the dashboard at `/`: sign in, search pages, open them and delete them. `GET /api/pages` and `DELETE /api/pages/<id>` use it as a bearer token.
+- The publish token can only upload pages (`POST /api/pages`). It cannot list or delete pages. It can replace an existing page with the same page name, so treat it as write access to the collection, not as a harmless append-only key.
+
+Configure each machine or agent that publishes pages:
+
+````bash
+am config set publish_url https://pages.example.com
+am config set publish_token <publish-token>
+````
+
+`publish_url` is an `http://` or `https://` origin only, with no path. `AM_PUBLISH_TOKEN` overrides the configured token in one environment. Once both are set, `am render`, `am video` and `am patch` upload by default and print `remote: <url>` after the local path. The agent uses that remote link in its reply. Add `--no-publish` to skip one run, or `am config set publish off` to pause publishing without removing the service settings. `am publish <page.html>` uploads an older page once.
+
+Publishing is post-processing: a network failure, a wrong token or a full server prints `! Remote publish failed: …`, but does not turn a successful local render into a failure. An upload is limited to 32 MiB of HTML before JSON encoding.
+
+The service upserts by the local page file name without `.html`. `am patch` keeps the same file name, so it updates the same remote page and its URL stays stable. `am render --replace` writes a new timestamped local file, but publishes it under the replaced page's name for the same reason. Two unrelated machines that deliberately use the same `-o` file name replace each other's remote page.
+
+Security notes:
+
+- A page URL is `/p/<random-id>`. It is a capability link: anyone who has it can read that page, but the service has no public listing and does not require the admin token to view it. Share page links as carefully as the page contents.
+- Pages are served in a separate browser sandbox, as with `am serve`, so a script in one uploaded page cannot read the dashboard cookies or another page through the same origin.
+- The service itself speaks plain HTTP. Put it behind an HTTPS reverse proxy in production; otherwise admin tokens, publish tokens, page contents and capability links cross the network unencrypted.
+- There are no per-user accounts or read-only management users: one admin token manages the whole collection, and one publish token writes to it.
+- Deleting a remote page does not delete the local file, and `am clean` does not delete remote copies. Use the dashboard or the API for remote cleanup.
+
 ## Updating and cleaning up
 
 **Updating.** Updates are manual, and the tool tells you when one is out. Once a day, a background process downloads this project's `package.json` and `highlights.json` from GitHub to read the latest version number and its highlights. Nothing about you or your pages is sent, and the page you asked for never waits on it. When there is a newer version, the next render adds a one-line notice and the agent asks whether you want to update. Each page made while you are out of date also has a "New version" button at the start of the toolbar; click it for up to three highlights of the new version in the page language, the update command and a copy button. `am serve` takes the button out of a page it sends to another device (`--lan` or `--public-url`), and the page itself never goes online. Turn this off with `/answer-me-with-html:config update_check off`.
@@ -621,6 +658,9 @@ am serve --tailscale  # listen on your Tailscale address only; open the links fr
 | `style` | `80` | Writing check: `off`, `80` (warn only) or `strict` (refuse to render) |
 | `scale` | `1` | Text size on the page: 0.8–1.5 in steps of 0.05. 1.2 makes text 20% larger; diagrams and charts grow with it. The toolbar's A− / A+ buttons change it too; the choice is remembered in this browser and wins over this setting, but under `am serve` it lasts for the tab only |
 | `pages_dir` | empty | Folder for generated pages. Empty means `pages/` in the data directory; a leading `~` is your home folder, and a relative path is inside the data directory. `am render`, `am theme check`, `--replace` and `am serve` all follow it. `am clean` deletes only the `<slug>-<stamp>.html` files it generated there, so other files in your folder stay |
+| `publish` | `on` | Upload pages to the remote publishing service once `publish_url` is set. `off` pauses publishing without removing the service settings |
+| `publish_url` | empty | Remote publishing service origin. Empty means no remote publishing |
+| `publish_token` | empty | Publish token of the remote service. `AM_PUBLISH_TOKEN` overrides it. The value is masked as `(set)` in `am config` output |
 | `update_check` | `on` | Check GitHub for a new version once a day and mention it. Never updates by itself |
 | `close_after_reply` | `off` | Close the page tab 3 seconds after you copy the reply, with a countdown and a Keep open button. See the note below |
 | `comments_open` | `off` | Open the comment box of every panel on a new page, even when it is empty. The reader can still close a box; an empty box is not counted as a comment. `am render` and `am patch` follow the setting at the time they run |
@@ -628,7 +668,7 @@ am serve --tailscale  # listen on your Tailscale address only; open the links fr
 | `colophon` | `on` | Show the "Generated by Answer me with HTML · time · ★ Star on GitHub" line above the title. `off` leaves it out of pages made or patched afterwards; the `generator` meta tag stays |
 | `voice` | `auto` | Video narration: `auto` (ElevenLabs if `ELEVENLABS_API_KEY` is set, else system voice), `elevenlabs`, `local`, `cmd` (the command-line TTS in `AM_TTS_CMD`, see [Command voice](video.md)), `system` or `off` |
 
-Settings live in `~/.answer-me-with-html/config.json`. A theme written in a draft beats the default. `--open` and `--no-open` affect one run only.
+Settings live in `~/.answer-me-with-html/config.json`, readable only by its owner because `publish_token` is a secret. A theme written in a draft beats the default. `--open` and `--no-open` affect one run only.
 
 `close_after_reply` applies to pages made while it is on. A page that `am serve` sends keeps its answers on the server, so with this setting on they survive the closed tab; the clipboard still holds the reply. A browser refuses to close a tab after a link in the page has moved it (for example a contents link), and then the page says that you can close the tab yourself.
 

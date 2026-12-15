@@ -174,7 +174,15 @@ Server -> Client: SYN-ACK
 | すべてのエージェント | `/answer-me-with-html config open off`、または「ブラウザーを開かないで」と言うだけです |
 | ターミナル | 表示は `am config`、変更は `am config set open off`、デフォルトに戻すには `am config reset` |
 
-設定は `open`（ページをブラウザーで開く）、`theme`、`mode`（ライトまたはダーク）、`style`（文章チェック）、`scale`（ページの文字サイズ。図とグラフも合わせて大きくなります）、`resize`（閲覧時のページ幅調整）、`pages_dir`（ページの出力先フォルダー）、`update_check`、`close_after_reply`（返信をコピーしたらタブを閉じる）、`voice`（動画のナレーション）です。デフォルトと値：[リファレンス](docs/reference.md#settings)。
+設定は `open`（ページをブラウザーで開く）、`theme`、`mode`（ライトまたはダーク）、`style`（文章チェック）、`scale`（ページの文字サイズ。図とグラフも合わせて大きくなります）、`resize`（閲覧時のページ幅調整）、`pages_dir`（ページの出力先フォルダー）、`update_check`、`close_after_reply`（返信をコピーしたらタブを閉じる）、`voice`（動画のナレーション）、`publish`、`publish_url`、`publish_token`（リモート公開）です。デフォルトと値：[リファレンス](docs/reference.md#settings)。
+
+## リモート公開
+
+`am remote serve` は、生成されたページのコピーを保存する小さなセルフホストサービスを起動します。`am serve` とは違い、ページをレンダリングしたマシンがオフラインでもページを利用できます。初回起動時にデータディレクトリーへ `admin-token` と `publish-token` が作られます。代わりに `AM_REMOTE_TOKEN` と `AM_REMOTE_PUBLISH_TOKEN` で渡すこともできます。
+
+公開する各マシンでは、`am config set publish_url <origin>` と `am config set publish_token <publish-token>` でサービスを指定します。設定後は、`am render`、`am video`、`am patch` がデフォルトでアップロードし、`remote:` リンクを表示します。1回だけスキップするには `--no-publish`、公開を止めるには `am config set publish off`、古いページをアップロードするには `am publish <page.html>` を使います。
+
+ブラウザーでサービスの origin を開き、admin token でサインインすると、ページの検索、表示、削除ができます。ページリンクは秘密のケイパビリティーリンクです。リンクを持つ人はそのページを読めますが、公開一覧はありません。本番環境ではサービスを HTTPS の後ろに置いてください。詳細とセキュリティ上の注意：[リファレンス](docs/reference.md#publishing-pages-to-a-remote-service)。
 
 ## 常時モード（推奨）
 

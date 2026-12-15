@@ -30,7 +30,7 @@ var init_temml = __esm({
 
 // src/cli.js
 import { parseArgs } from "node:util";
-import { readFileSync as readFileSync11, writeFileSync as writeFileSync8, mkdirSync as mkdirSync6, existsSync as existsSync8, rmSync as rmSync7, statSync as statSync7, chmodSync as chmodSync2, openSync as openSync2, closeSync as closeSync2 } from "node:fs";
+import { readFileSync as readFileSync13, writeFileSync as writeFileSync9, mkdirSync as mkdirSync7, existsSync as existsSync9, rmSync as rmSync8, statSync as statSync7, chmodSync as chmodSync3, openSync as openSync2, closeSync as closeSync2 } from "node:fs";
 
 // src/assets.js
 var VERSION = "0.6.4";
@@ -1800,9 +1800,9 @@ var VIDEO_EXPORT_JS = "// The export engine for the path that has no ffmpeg: the
 var VIDEO_MUX_JS = "// Minimal WebM (Matroska) writer for the export path that has no ffmpeg: the browser encodes the frames (WebCodecs,\n// see src/runtime/video.js) and this module writes the container. One VP8/VP9 video track and an optional Opus audio\n// track. The blocks are buffered, sorted by time and cut into clusters of about a second, so the sound and the\n// picture of a moment sit next to each other in the file. The Segment and the Clusters carry the unknown size, which\n// is how a stream is written: nothing needs to be measured first and nothing is patched afterwards.\n// Plain bytes only (no Buffer, no imports), so the same source runs in Node and inside a page (scripts/inline-assets.mjs\n// turns it into a script for the player page).\nconst APP = 'answer-me-with-html';   // MuxingApp / WritingApp\nconst CLUSTER_MS = 1000;              // how much time one cluster holds\nconst SEEK_PRE_ROLL_NS = 80_000_000;  // what the Opus specification asks for\n\nconst ID = {\n  EBML: [0x1a, 0x45, 0xdf, 0xa3],\n  EBMLVersion: [0x42, 0x86], EBMLReadVersion: [0x42, 0xf7], EBMLMaxIDLength: [0x42, 0xf2], EBMLMaxSizeLength: [0x42, 0xf3],\n  DocType: [0x42, 0x82], DocTypeVersion: [0x42, 0x87], DocTypeReadVersion: [0x42, 0x85],\n  Segment: [0x18, 0x53, 0x80, 0x67], Info: [0x15, 0x49, 0xa9, 0x66], TimecodeScale: [0x2a, 0xd7, 0xb1],\n  MuxingApp: [0x4d, 0x80], WritingApp: [0x57, 0x41], Duration: [0x44, 0x89],\n  Tracks: [0x16, 0x54, 0xae, 0x6b], TrackEntry: [0xae], TrackNumber: [0xd7], TrackUID: [0x73, 0xc5], FlagLacing: [0x9c],\n  CodecID: [0x86], TrackType: [0x83], Video: [0xe0], PixelWidth: [0xb0], PixelHeight: [0xba],\n  Audio: [0xe1], SamplingFrequency: [0xb5], Channels: [0x9f], CodecPrivate: [0x63, 0xa2],\n  CodecDelay: [0x56, 0xaa], SeekPreRoll: [0x56, 0xbb],\n  Cluster: [0x1f, 0x43, 0xb6, 0x75], Timecode: [0xe7], SimpleBlock: [0xa3],\n};\nconst UNKNOWN_SIZE = new Uint8Array([0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);\n\nconst concat = (parts) => {\n  let total = 0;\n  for (const p of parts) total += p.length;\n  const out = new Uint8Array(total);\n  let at = 0;\n  for (const p of parts) { out.set(p, at); at += p.length; }\n  return out;\n};\nconst bytes = (id) => new Uint8Array(id);\nconst text = (s) => new TextEncoder().encode(s);\n\n// Element size as a variable-size integer, in the shortest length that fits; the all-ones value is reserved.\nfunction size(n) {\n  for (let len = 1; len <= 8; len++) {\n    if (len === 8 || n < 2 ** (7 * len) - 1) {\n      const out = new Uint8Array(len);\n      let v = n;\n      for (let i = len - 1; i >= 0; i--) {\n        out[i] = v & 0xff;\n        v = Math.floor(v / 256);\n      }\n      out[0] |= 0x80 >> (len - 1);\n      return out;\n    }\n  }\n}\n\n// Unsigned integer, big endian, as short as it can be (a Matroska integer drops leading zero bytes).\nfunction uint(n) {\n  const out = [];\n  let v = Math.round(n);\n  do {\n    out.unshift(v & 0xff);\n    v = Math.floor(v / 256);\n  } while (v > 0);\n  return new Uint8Array(out);\n}\n\nfunction f64(x) {\n  const out = new Uint8Array(8);\n  new DataView(out.buffer).setFloat64(0, x);\n  return out;\n}\n\nconst elem = (id, payload) => concat([bytes(id), size(payload.length), payload]);\n\n// WebM writer. video: { width, height, codec } with codec 'V_VP9' or 'V_VP8'; audio: null or\n// { channels, codecPrivate, preSkipSamples }. Duration is written up front, so a player knows the length at once.\nclass WebmWriter {\n  constructor({ width, height, durationMs, videoCodec = 'V_VP9', audio = null }) {\n    this.width = width;\n    this.height = height;\n    this.durationMs = durationMs;\n    this.videoCodec = videoCodec;\n    this.audio = audio;\n    this.blocks = [];\n  }\n\n  // track 1 is the picture, track 2 the sound. key marks a key frame; tsUs is the time in microseconds.\n  block({ track, key, tsUs, data }) {\n    this.blocks.push({ track, key: Boolean(key), ms: Math.round(tsUs / 1000), data });\n  }\n\n  count(track) {\n    return this.blocks.reduce((n, b) => n + (b.track === track ? 1 : 0), 0);\n  }\n\n  build() {\n    const parts = [\n      elem(ID.EBML, concat([\n        elem(ID.EBMLVersion, uint(1)),\n        elem(ID.EBMLReadVersion, uint(1)),\n        elem(ID.EBMLMaxIDLength, uint(4)),\n        elem(ID.EBMLMaxSizeLength, uint(8)),\n        elem(ID.DocType, text('webm')),\n        elem(ID.DocTypeVersion, uint(4)),\n        elem(ID.DocTypeReadVersion, uint(2)),\n      ])),\n      concat([bytes(ID.Segment), UNKNOWN_SIZE]),\n      elem(ID.Info, concat([\n        elem(ID.TimecodeScale, uint(1_000_000)),\n        elem(ID.MuxingApp, text(APP)),\n        elem(ID.WritingApp, text(APP)),\n        elem(ID.Duration, f64(this.durationMs)),\n      ])),\n      elem(ID.Tracks, concat([this.#videoTrack(), ...(this.audio ? [this.#audioTrack()] : [])])),\n    ];\n    for (const cluster of this.#clusters()) parts.push(cluster);\n    return concat(parts);\n  }\n\n  #track(num, type, codecId, extra) {\n    return elem(ID.TrackEntry, concat([\n      elem(ID.TrackNumber, uint(num)),\n      elem(ID.TrackUID, uint(num)),\n      elem(ID.FlagLacing, uint(0)),\n      elem(ID.CodecID, text(codecId)),\n      elem(ID.TrackType, uint(type)),\n      ...extra,\n    ]));\n  }\n\n  #videoTrack() {\n    return this.#track(1, 1, this.videoCodec, [\n      elem(ID.Video, concat([elem(ID.PixelWidth, uint(this.width)), elem(ID.PixelHeight, uint(this.height))])),\n    ]);\n  }\n\n  #audioTrack() {\n    const { channels, codecPrivate, preSkipSamples } = this.audio;\n    const extra = [elem(ID.Audio, concat([elem(ID.SamplingFrequency, f64(48000)), elem(ID.Channels, uint(channels))]))];\n    if (codecPrivate) extra.unshift(elem(ID.CodecPrivate, codecPrivate));\n    // The encoder adds pre-skip samples of silence; CodecDelay tells the player to drop them again.\n    extra.push(elem(ID.CodecDelay, uint((preSkipSamples / 48000) * 1e9)), elem(ID.SeekPreRoll, uint(SEEK_PRE_ROLL_NS)));\n    return this.#track(2, 2, 'A_OPUS', extra);\n  }\n\n  #clusters() {\n    const blocks = [...this.blocks].sort((a, b) => a.ms - b.ms || a.track - b.track);\n    const out = [];\n    for (let i = 0; i < blocks.length; ) {\n      const start = blocks[i].ms;\n      const body = [elem(ID.Timecode, uint(start))];\n      while (i < blocks.length && blocks[i].ms - start <= CLUSTER_MS) {\n        body.push(this.#block(blocks[i], start));\n        i++;\n      }\n      out.push(concat([bytes(ID.Cluster), UNKNOWN_SIZE, ...body]));\n    }\n    return out;\n  }\n\n  #block(b, clusterStart) {\n    const head = new Uint8Array(4);\n    head[0] = 0x80 | b.track;                 // the track number as a variable-size integer\n    new DataView(head.buffer).setInt16(1, b.ms - clusterStart);\n    head[3] = b.key ? 0x80 : 0x00;\n    return elem(ID.SimpleBlock, concat([head, b.data]));\n  }\n}\n\nwindow.__amvWebm = { WebmWriter };\n";
 
 // src/cli.js
-import { join as join14, resolve as resolve8, relative as relative4, isAbsolute as isAbsolute6, dirname as dirname5, basename as basename6, extname as extname3, sep as sep6 } from "node:path";
+import { join as join15, resolve as resolve8, relative as relative4, isAbsolute as isAbsolute6, dirname as dirname5, basename as basename7, extname as extname3, sep as sep6 } from "node:path";
 import { spawn as spawn5 } from "node:child_process";
-import { randomBytes as randomBytes2 } from "node:crypto";
+import { randomBytes as randomBytes3 } from "node:crypto";
 
 // src/languages/zh.js
 var zh_default = {
@@ -2955,8 +2955,8 @@ function cssField(where, css, errors) {
     return void 0;
   }
   if (/<\/style/i.test(css)) errors.push(`${where} must not contain </style>`);
-  const text2 = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  for (const m of text2.matchAll(/(?:^|[{};])\s*([^{};]+?)\s*\{/g)) {
+  const text3 = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of text3.matchAll(/(?:^|[{};])\s*([^{};]+?)\s*\{/g)) {
     const prelude = m[1];
     if (prelude.startsWith("@")) continue;
     const bad = prelude.split(",").map((s) => s.trim()).find((s) => !s.startsWith("&"));
@@ -2967,17 +2967,17 @@ function cssField(where, css, errors) {
 var ESCAPE = "escape sequence (\\)";
 function externalResources(css) {
   if (typeof css !== "string") return [];
-  const text2 = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const text3 = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const found = [];
-  for (const m of text2.matchAll(/url\(\s*(['"]?)\s*([^'")]*)/gi)) {
+  for (const m of text3.matchAll(/url\(\s*(['"]?)\s*([^'")]*)/gi)) {
     if (/^(?:https?:|\/\/)/i.test(m[2].trim())) found.push(`url(${m[2].trim()})`);
   }
-  for (const m of text2.matchAll(/(?:-webkit-)?image-set\(([^;{}]*)/gi)) {
+  for (const m of text3.matchAll(/(?:-webkit-)?image-set\(([^;{}]*)/gi)) {
     for (const s of m[1].matchAll(/(['"])\s*((?:https?:|\/\/)[^'"]*)\1/gi)) found.push(`image-set(${s[2].trim()})`);
   }
-  if (/@import\b/i.test(text2)) found.push("@import");
-  if (/@font-face\b/i.test(text2)) found.push("@font-face");
-  if (text2.includes("\\")) found.push(ESCAPE);
+  if (/@import\b/i.test(text3)) found.push("@import");
+  if (/@font-face\b/i.test(text3)) found.push("@font-face");
+  if (text3.includes("\\")) found.push(ESCAPE);
   return found;
 }
 function themeLinks(theme) {
@@ -2988,7 +2988,7 @@ function themeLinks(theme) {
     ...groups("tokens", theme?.tokens),
     ...groups("video.tokens", theme?.video?.tokens)
   ];
-  return sources.flatMap(({ where, text: text2 }) => externalResources(text2).map((found) => ({ where, found })));
+  return sources.flatMap(({ where, text: text3 }) => externalResources(text3).map((found) => ({ where, found })));
 }
 function externalResourceWarnings(theme) {
   return themeLinks(theme).map(({ where, found }) => found === ESCAPE ? `${where}: ${found} can hide a link from this check; a theme has no need for one (write the value plainly)` : `${where}: ${found} loads or embeds something outside the theme file; a theme must work offline (use the font field for a shipped font)`);
@@ -4851,10 +4851,10 @@ var NARROW = /* @__PURE__ */ new Set([..."iljtfrI.,:;|!'`()[]{}"]);
 var WIDE = /* @__PURE__ */ new Set([..."mwMWOQGD@%&"]);
 var HIRAGANA_RE = /[\u3040-\u309f]/;
 var HIRAGANA_SHARE = 0.05;
-function isJapanese(text2) {
+function isJapanese(text3) {
   let hira = 0;
   let cjk = 0;
-  for (const ch of String(text2)) {
+  for (const ch of String(text3)) {
     if (HIRAGANA_RE.test(ch)) hira++;
     if (CJK_RE.test(ch)) cjk++;
   }
@@ -4892,14 +4892,14 @@ function segmenter(locale, granularity) {
   if (!SEGMENTERS.has(key)) SEGMENTERS.set(key, new Intl.Segmenter(locale, { granularity }));
   return SEGMENTERS.get(key);
 }
-var graphemes = (text2, locale) => [...segmenter(locale, "grapheme").segment(text2)].map((g) => g.segment);
-function countWords(text2) {
-  const unspaced = UNSPACED.find(([, re2]) => re2.test(text2));
-  return unspaced ? [...segmenter(unspaced[0], "word").segment(text2)].filter((s) => s.isWordLike).length : text2.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’-]*/gu)?.length ?? 0;
+var graphemes = (text3, locale) => [...segmenter(locale, "grapheme").segment(text3)].map((g) => g.segment);
+function countWords(text3) {
+  const unspaced = UNSPACED.find(([, re2]) => re2.test(text3));
+  return unspaced ? [...segmenter(unspaced[0], "word").segment(text3)].filter((s) => s.isWordLike).length : text3.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’-]*/gu)?.length ?? 0;
 }
-function words(text2, locale) {
+function words(text3, locale) {
   const out = [];
-  for (const s of segmenter(locale, "word").segment(text2)) {
+  for (const s of segmenter(locale, "word").segment(text3)) {
     if (out.length && !s.isWordLike) out[out.length - 1] += s.segment;
     else out.push(s.segment);
   }
@@ -4989,46 +4989,46 @@ function hide(tag, reason2, note2) {
 var SCAN = /<!--[\s\S]*?-->|<(!--|[?!]\[?\w*)|<(\/?)([A-Za-z][^\s/>]*)/g;
 var OPENING = /^ {0,3}<(\/?)([A-Za-z][^\s/>]*)/;
 var CHUNK = /"[^"]*"|'[^']*'|[^"'>]+/y;
-function tagEnd(text2, from) {
+function tagEnd(text3, from) {
   let i = from;
-  while (i < text2.length && text2[i] !== ">") {
+  while (i < text3.length && text3[i] !== ">") {
     CHUNK.lastIndex = i;
-    if (!CHUNK.exec(text2)) return -1;
+    if (!CHUNK.exec(text3)) return -1;
     i = CHUNK.lastIndex;
   }
-  return i < text2.length ? i + 1 : -1;
+  return i < text3.length ? i + 1 : -1;
 }
-function readMatch(text2, m) {
+function readMatch(text3, m) {
   if (m[1]) {
-    const end2 = m[1] === "!--" ? -1 : text2.indexOf(">", m.index);
-    return { reason: m[1] === "!--" ? "comment" : "bogus", tag: { text: end2 === -1 ? m[0] : text2.slice(m.index, end2 + 1), label: m[0] } };
+    const end2 = m[1] === "!--" ? -1 : text3.indexOf(">", m.index);
+    return { reason: m[1] === "!--" ? "comment" : "bogus", tag: { text: end2 === -1 ? m[0] : text3.slice(m.index, end2 + 1), label: m[0] } };
   }
-  const end = tagEnd(text2, m.index + m[0].length);
-  return { reason: end === -1 ? "open" : null, tag: { text: end === -1 ? m[0] : text2.slice(m.index, end), close: m[2] === "/", name: m[3].toLowerCase() } };
+  const end = tagEnd(text3, m.index + m[0].length);
+  return { reason: end === -1 ? "open" : null, tag: { text: end === -1 ? m[0] : text3.slice(m.index, end), close: m[2] === "/", name: m[3].toLowerCase() } };
 }
-function mapTags(text2, decide, note2) {
+function mapTags(text3, decide, note2) {
   let out = "";
   let last = 0;
-  for (const m of text2.matchAll(SCAN)) {
+  for (const m of text3.matchAll(SCAN)) {
     if (m.index < last || !m[1] && !m[3]) continue;
-    const { reason: reason2, tag } = readMatch(text2, m);
-    out += text2.slice(last, m.index) + (reason2 ? hide(tag, reason2, note2) : decide(tag));
+    const { reason: reason2, tag } = readMatch(text3, m);
+    out += text3.slice(last, m.index) + (reason2 ? hide(tag, reason2, note2) : decide(tag));
     last = m.index + tag.text.length;
   }
-  return out + text2.slice(last);
+  return out + text3.slice(last);
 }
-var readTag = (text2) => {
-  const m = /^<(\/?)([A-Za-z][^\s/>]*)/.exec(text2);
-  if (m) return { text: text2, close: m[1] === "/", name: m[2].toLowerCase() };
-  const bogus = /^<[?!](?!--)\[?\w*/.exec(text2);
-  return bogus && { text: text2, label: bogus[0] };
+var readTag = (text3) => {
+  const m = /^<(\/?)([A-Za-z][^\s/>]*)/.exec(text3);
+  if (m) return { text: text3, close: m[1] === "/", name: m[2].toLowerCase() };
+  const bogus = /^<[?!](?!--)\[?\w*/.exec(text3);
+  return bogus && { text: text3, label: bogus[0] };
 };
 var ATTR = /\s*([^\s"'<>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]*))?/g;
 var URL_ATTRS = words2("href src action xlink:href poster cite background");
 var ENTITY = /&#x([0-9a-f]+);?|&#(\d+);?|&(tab|newline|colon);?/gi;
 var NAMED = { tab: "	", newline: "\n", colon: ":" };
-function decode(text2) {
-  return text2.replace(ENTITY, (_, hex, dec, name2) => {
+function decode(text3) {
+  return text3.replace(ENTITY, (_, hex, dec, name2) => {
     if (name2) return NAMED[name2.toLowerCase()];
     const code = hex ? parseInt(hex, 16) : Number(dec);
     return code > 1114111 ? "" : String.fromCodePoint(code);
@@ -5108,7 +5108,7 @@ function relex(token, { reason: reason2, at: at3, label }, { lex, note: note2 })
   note2(at3, REASON[reason2](label));
   return filterBlocks(lex(token.raw.replace("<", "&lt;")), { lex, note: note2 });
 }
-var filterHtmlBlock = (text2, note2) => mapTags(text2, (tag) => {
+var filterHtmlBlock = (text3, note2) => mapTags(text3, (tag) => {
   const reason2 = kind(tag.name, false);
   return reason2 ? hide(tag, reason2, note2) : cleanTag(tag, note2);
 }, note2);
@@ -5162,25 +5162,25 @@ function closing(src, at3, n) {
   }
   return -1;
 }
-function stripMath(text2) {
+function stripMath(text3) {
   let out = "";
   let from = 0;
-  for (let i = text2.indexOf("$"); i !== -1; i = text2.indexOf("$", i)) {
-    if (i > 0 && text2[i - 1] === "\\") {
+  for (let i = text3.indexOf("$"); i !== -1; i = text3.indexOf("$", i)) {
+    if (i > 0 && text3[i - 1] === "\\") {
       i++;
       continue;
     }
-    const n = text2[i + 1] === "$" ? 2 : 1;
-    const end = closing(text2, i, n);
+    const n = text3[i + 1] === "$" ? 2 : 1;
+    const end = closing(text3, i, n);
     if (end < 0) {
       i++;
       continue;
     }
-    out += text2.slice(from, i);
+    out += text3.slice(from, i);
     from = end + n;
     i = from;
   }
-  return out + text2.slice(from);
+  return out + text3.slice(from);
 }
 var mayHaveMath = (source) => source.includes("$") && (stripMath(source) !== source || /^ {0,3}\$\$/m.test(source));
 var opensDisplay = (line) => /^ {0,3}\$\$[ \t]*$/.test(line);
@@ -5276,9 +5276,9 @@ function mathExtension({ enabled, note: note2 }) {
 // src/attrs.js
 var NUMERIC_KEYS = /* @__PURE__ */ new Set(["cols", "span"]);
 var ATTR_TOKEN = /([\w-]+)(?:=("[^"]*"|'[^']*'|\S+))?/g;
-function parseAttrs(text2) {
+function parseAttrs(text3) {
   const attrs = {};
-  for (const m of text2.matchAll(ATTR_TOKEN)) {
+  for (const m of text3.matchAll(ATTR_TOKEN)) {
     attrs[m[1]] = m[2] === void 0 ? true : coerce(m[1], unquote(m[2]));
   }
   return attrs;
@@ -5373,8 +5373,8 @@ var STATUS_ALIAS = { "\u2713": "ok", "\u2714": "ok", "\u2717": "no", "\u2718": "
 function statusHtml(word, label = "") {
   const kind2 = STATUS[STATUS_ALIAS[word] ?? word];
   if (!kind2) return null;
-  const text2 = label.trim();
-  return `<span class="am-status am-status--${kind2.cls}"><span class="am-status-icon" aria-hidden="true">${kind2.icon}</span>${text2 ? `<span class="am-status-text">${text2}</span>` : ""}</span>`;
+  const text3 = label.trim();
+  return `<span class="am-status am-status--${kind2.cls}"><span class="am-status-icon" aria-hidden="true">${kind2.icon}</span>${text3 ? `<span class="am-status-text">${text3}</span>` : ""}</span>`;
 }
 var IMAGE_ONLY = /<p>\s*(<img\b[^>]*>)\s*<\/p>/g;
 var CELL_STATUS = /<td([^>]*)>\s*(ok|no|warn|✓|✔|✗|✘|⚠)(?:\s+((?:(?!<\/?td\b)[\s\S])*?))?\s*<\/td>/g;
@@ -5386,23 +5386,23 @@ function decorate(html) {
   return html.replace(/<table data-am-table=/g, '<div class="am-table-wrap"><table data-am-table=').replace(/<table>/g, '<div class="am-table-wrap"><table>').replace(/<\/table>/g, "</table></div>").replace(IMAGE_ONLY, (_, img) => figure(img)).replace(CELL_STATUS, (_, attrs, word, label = "") => `<td${attrs}>${statusHtml(word, label)}</td>`);
 }
 var SPACED_IMAGE = /(`[^`\n]*`)|(!\[[^\]\n]*\]\()\s*((?:[^()<>"\n]|\([^()<>"\n]*\))*?)(\s+"[^"\n]*")?\s*\)/g;
-function wrapSpacedImages(text2) {
-  return text2.replace(SPACED_IMAGE, (whole, code, head, dest, title = "") => code || !/\s/.test(dest) ? whole : `${head}<${dest}>${title})`);
+function wrapSpacedImages(text3) {
+  return text3.replace(SPACED_IMAGE, (whole, code, head, dest, title = "") => code || !/\s/.test(dest) ? whole : `${head}<${dest}>${title})`);
 }
-function md(text2, { ui, interactive = true } = {}) {
+function md(text3, { ui, interactive = true } = {}) {
   const outerUi = tableUi;
   const outerInteractive = tableInteractive;
   tableUi = ui?.table;
   tableInteractive = interactive;
   try {
-    return decorate(marked.parse(wrapSpacedImages(String(text2 ?? ""))));
+    return decorate(marked.parse(wrapSpacedImages(String(text3 ?? ""))));
   } finally {
     tableUi = outerUi;
     tableInteractive = outerInteractive;
   }
 }
-function codeSpans(text2, { inline: inlineField = false } = {}) {
-  const source = wrapSpacedImages(String(text2 ?? ""));
+function codeSpans(text3, { inline: inlineField = false } = {}) {
+  const source = wrapSpacedImages(String(text3 ?? ""));
   const spans = [];
   const lineAt = (index) => source.slice(0, index).split("\n").length - 1;
   const find = (raw, from, to) => {
@@ -5437,8 +5437,8 @@ function codeSpans(text2, { inline: inlineField = false } = {}) {
   }
   return spans;
 }
-function mdInline(text2) {
-  return inline.parseInline(wrapSpacedImages(String(text2 ?? "")));
+function mdInline(text3) {
+  return inline.parseInline(wrapSpacedImages(String(text3 ?? "")));
 }
 
 // src/components/error.js
@@ -5449,11 +5449,11 @@ var ComponentError = class extends Error {
     this.line = line;
   }
 };
-function contentLines(text2) {
-  return String(text2).split("\n").map((raw, i) => ({ raw, text: raw.trim(), line: i + 1 })).filter((l3) => l3.text && !l3.text.startsWith("//"));
+function contentLines(text3) {
+  return String(text3).split("\n").map((raw, i) => ({ raw, text: raw.trim(), line: i + 1 })).filter((l3) => l3.text && !l3.text.startsWith("//"));
 }
-function fields(text2) {
-  return text2.split("|").map((s) => s.trim());
+function fields(text3) {
+  return text3.split("|").map((s) => s.trim());
 }
 
 // src/components/callout.js
@@ -5467,12 +5467,12 @@ Body (Markdown)
 \`\`\`
 - If the first argument is not a type, the whole argument string is the title and the type is info.`,
   example: "```callout warn Caution\nClose the valve before you remove the pump.\n```",
-  render(text2, { args, ui, video }) {
+  render(text3, { args, ui, video }) {
     const [first = "", ...rest] = args.split(/\s+/).filter(Boolean);
     const kind2 = KINDS.has(first) ? first : "info";
     const title = (KINDS.has(first) ? rest.join(" ") : args).trim();
-    if (!title && !text2.trim()) throw new ComponentError("callout needs a title or a body", 1);
-    const firstLine = contentLines(text2)[0];
+    if (!title && !text3.trim()) throw new ComponentError("callout needs a title or a body", 1);
+    const firstLine = contentLines(text3)[0];
     const typeLine = firstLine && firstLine.text.match(/^type\s*[:：]\s*([a-z][\w-]*)\s*(?:#.*)?$/i);
     if (typeLine) {
       const word = typeLine[1].toLowerCase();
@@ -5480,7 +5480,7 @@ Body (Markdown)
       throw new ComponentError(`callout: put the type on the fence line, not in the body: \`\`\`callout ${wrongKind} [title]. The line "${firstLine.text}" would show as body text`, firstLine.line);
     }
     const head = title ? `<div class="am-callout-title">${esc(title)}</div>` : "";
-    const body = text2.trim() ? `<div class="am-callout-body am-md">${md(text2, { ui, interactive: !video })}</div>` : "";
+    const body = text3.trim() ? `<div class="am-callout-body am-md">${md(text3, { ui, interactive: !video })}</div>` : "";
     return `<div class="am-callout am-callout--${kind2}" role="note">${head}${body}</div>`;
   }
 };
@@ -5495,14 +5495,14 @@ key: value
 \`\`\`
 - Splits at the first colon (: or the fullwidth colon); the value may contain more colons.`,
   example: "```kv cols=2\n* Title: Simplified Technical English\nSpecification: ASD-STE100\nOwner: ASD\n```",
-  render(text2, { args }) {
+  render(text3, { args }) {
     const parsed = parseAttrs(args).cols;
     const value = Number(parsed);
     if (Number.isFinite(value) && !Number.isInteger(value)) {
       throw new ComponentError(`kv cols must be a whole number from 1 to 6, not "${parsed}"`, 0);
     }
     const cols = Math.max(1, Math.min(value || 2, 6));
-    const cells = contentLines(text2).map(({ text: t, line }) => {
+    const cells = contentLines(text3).map(({ text: t, line }) => {
       const wide = t.startsWith("*");
       const body = wide ? t.slice(1).trim() : t;
       const m = body.match(/^([^:：]+)[:：]\s*(.*)$/);
@@ -5534,8 +5534,8 @@ time | title | note (optional)
 \`\`\`
 - By default \u22646 items are horizontal and >6 are vertical; the h / v argument forces a direction.`,
   example: "```timeline\n1979 | AECMA starts the study\n1986 | First guide published\n*Now | Free download | Maintained by ASD STEMG\n```",
-  render(text2, { args }) {
-    const items = contentLines(text2).map(({ text: t, line }) => {
+  render(text3, { args }) {
+    const items = contentLines(text3).map(({ text: t, line }) => {
       const parts = fields(t);
       if (parts.length < 2 || !parts[1]) throw new ComponentError(`timeline line must be time | title | note: "${t}"`, line);
       const hi = parts[0].startsWith("*");
@@ -5563,11 +5563,11 @@ Sentence text, [annotated span]{note}, [wrong span]{!red note}.
 \`\`\`
 - Each # starts a group; a group can hold several sentences. Overlapping notes move to separate rows automatically.`,
   example: '```annot\n# 1 Procedural sentence | 13 words, limit 20\nMake sure that [the hydraulic reservoir]{Technical name} is [full]{!Not "replenished"}.\n> Write one instruction per sentence\n```',
-  render(text2, { dir = "ltr" } = {}) {
+  render(text3, { dir = "ltr" } = {}) {
     const groups = [];
     let group = null;
     const ensure = () => group ?? (group = pushGroup(groups, {}));
-    for (const { text: t, line } of contentLines(text2)) {
+    for (const { text: t, line } of contentLines(text3)) {
       if (t.startsWith("#")) {
         const [title, meta = ""] = fields(t.replace(/^#+\s*/, ""));
         group = pushGroup(groups, { title, meta });
@@ -5632,12 +5632,12 @@ var SIGN = { added: "+", removed: "\u2212", changed: "~" };
 var STATES = Object.keys(SIGN);
 var EN_DELTA = { added: "added", removed: "removed", changed: "changed", view: "View", before: "Before", changes: "Changes", after: "After" };
 var labelsOf = (ui) => ({ ...EN_DELTA, ...ui?.delta });
-function splitMarker(text2) {
-  const m = text2.match(/^([+\-~]) +(\S.*)$/);
-  return m ? { mark: m[1], text: m[2] } : { mark: null, text: text2 };
+function splitMarker(text3) {
+  const m = text3.match(/^([+\-~]) +(\S.*)$/);
+  return m ? { mark: m[1], text: m[2] } : { mark: null, text: text3 };
 }
 var markState = (mark) => STATE_OF[mark] ?? null;
-function innerMarkMessage(component, names2, mark, text2, escape = "", link = names2.length > 1) {
+function innerMarkMessage(component, names2, mark, text3, escape = "", link = names2.length > 1) {
   const inner = names2.map((name2) => ({ name: name2, m: splitMarker(name2) })).filter(({ m }) => m.mark);
   if (!inner.length) return null;
   const first = inner[0].name;
@@ -5646,7 +5646,7 @@ function innerMarkMessage(component, names2, mark, text2, escape = "", link = na
   if (marks.size > 1) return `${head} A marker starts the line and marks the whole line; write one line per marker`;
   if ([...marks][0] === "~" && link) return `${head} ~ marks a node, not a link: write it on a line of its own: "~ ${inner[0].m.text}"`;
   const quote2 = (name2) => name2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  let fixed2 = text2;
+  let fixed2 = text3;
   for (const { name: name2, m } of inner) fixed2 = fixed2.replace(new RegExp(`(?<!\\[)${quote2(name2)}(?!\\])`), m.text);
   const plain = !/^[*[({]/.test(inner[0].m.text);
   return `${head} A marker starts the line and marks the whole line. Write: "${[...marks][0]} ${fixed2}".${escape && plain ? ` ${escape.replace("NAME", first)}` : ""}`;
@@ -5674,12 +5674,12 @@ var RTL_LETTER = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=
 
 // src/bidi.js
 var LETTER = new RegExp("\\p{L}", "u");
-function isLtrOnly(text2) {
-  const s = decode2(text2);
+function isLtrOnly(text3) {
+  const s = decode2(text3);
   return !RTL_LETTER.test(s) && [...s].some((ch) => LETTER.test(ch));
 }
-var hasRtl = (text2) => RTL_LETTER.test(decode2(text2));
-var decode2 = (text2) => String(text2 ?? "").replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[e]).replace(/&[#\w]+;/g, " ");
+var hasRtl = (text3) => RTL_LETTER.test(decode2(text3));
+var decode2 = (text3) => String(text3 ?? "").replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[e]).replace(/&[#\w]+;/g, " ");
 var NEUTRAL = /[\p{P}\p{S}]/u;
 var WJ = String.fromCharCode(8288);
 var PREFIX = new RegExp("((?:^|[\\s(])\\p{Script=Hebrew}{1,3}-)(?=[^\\s-])", "gu");
@@ -5701,8 +5701,8 @@ function svgLine(line, dir) {
   if (dir !== "rtl") return line;
   return isLtrOnly(line) ? `${LRI}${line}${PDI}` : line;
 }
-function svgNumber(text2, dir) {
-  return dir === "rtl" ? `${LRI}${text2}${PDI}` : text2;
+function svgNumber(text3, dir) {
+  return dir === "rtl" ? `${LRI}${text3}${PDI}` : text3;
 }
 var INLINE = /* @__PURE__ */ new Set(["a", "abbr", "b", "cite", "code", "del", "dfn", "em", "i", "ins", "kbd", "mark", "q", "s", "samp", "strong", "sub", "sup", "u", "var"]);
 var SKIP = /* @__PURE__ */ new Set(["svg", "math", "pre", "script", "style", "textarea", "select", "option", "title"]);
@@ -5714,12 +5714,12 @@ function isolateLtrRuns(html) {
   let depth = 0;
   const flush = () => {
     if (!run2.length) return;
-    const text2 = run2.filter((t) => !t.startsWith("<")).join("");
+    const text3 = run2.filter((t) => !t.startsWith("<")).join("");
     const tags = run2.filter((t) => t.startsWith("<") && !t.startsWith("<!--"));
     const balanced = tags.filter((t) => !t.startsWith("</")).length === tags.filter((t) => t.startsWith("</")).length;
     const first = run2.findIndex((t) => t.trim());
     const last = run2.length - 1 - [...run2].reverse().findIndex((t) => t.trim());
-    if (balanced && isLtrOnly(text2) && NEUTRAL.test(decode2(text2).trim())) {
+    if (balanced && isLtrOnly(text3) && NEUTRAL.test(decode2(text3).trim())) {
       out.push(...run2.slice(0, first), '<bdi dir="ltr">', ...run2.slice(first, last + 1), "</bdi>", ...run2.slice(last + 1));
     } else {
       let code = 0;
@@ -5886,14 +5886,14 @@ function mirrorLayout(g) {
 var FORM = "<item> <line or range>: <note>";
 var EXPLAIN_FORM = "<item>: <explanation>";
 var IMAGE = /!\[[^\]]*\]\(|<img\b/i;
-var noImage = (text2, line) => {
-  if (IMAGE.test(text2.replace(/`[^`]*`/g, ""))) throw new ComponentError("steps: a step holds text, not an image; show the picture in its own block", line);
+var noImage = (text3, line) => {
+  if (IMAGE.test(text3.replace(/`[^`]*`/g, ""))) throw new ComponentError("steps: a step holds text, not an image; show the picture in its own block", line);
 };
-function parseStep(text2, line) {
-  noImage(text2, line);
-  const colon = text2.indexOf(":");
+function parseStep(text3, line) {
+  noImage(text3, line);
+  const colon = text3.indexOf(":");
   if (colon < 0) throw new ComponentError(`steps: write each step as ${FORM}, for example "Start 10-12: Begin here."`, line);
-  const head = text2.slice(0, colon).trim();
+  const head = text3.slice(0, colon).trim();
   const at3 = head.match(/(?:^|\s)(\d+)(?:\s*-\s*(\d+))?$/);
   if (!at3) throw new ComponentError(`steps: "${head}" has no line number before the colon; write ${FORM}`, line);
   const item = head.slice(0, at3.index).trim();
@@ -5903,25 +5903,25 @@ function parseStep(text2, line) {
   const to = at3[2] === void 0 ? from : Number(at3[2]);
   if (from < 1) throw new ComponentError(`steps: line numbers start at 1; write 1 or more, not ${from}`, line);
   if (to < from) throw new ComponentError(`steps: the range ${from}-${to} ends before it starts; the first line must not be after the last`, line);
-  return { item, head, from, to, note: text2.slice(colon + 1).trim(), line };
+  return { item, head, from, to, note: text3.slice(colon + 1).trim(), line };
 }
-function parseExplained(text2, line) {
-  noImage(text2, line);
-  const colon = text2.indexOf(":");
+function parseExplained(text3, line) {
+  noImage(text3, line);
+  const colon = text3.indexOf(":");
   if (colon < 0) throw new ComponentError(`steps: write each step as ${EXPLAIN_FORM}, for example "Start: Begin here."`, line);
-  const item = text2.slice(0, colon).trim();
+  const item = text3.slice(0, colon).trim();
   if (!item) throw new ComponentError(`steps: write the item before its explanation; ${EXPLAIN_FORM}`, line);
-  return { item, head: item, note: text2.slice(colon + 1).trim(), line };
+  return { item, head: item, note: text3.slice(colon + 1).trim(), line };
 }
-function parseSteps(text2, mode = "code") {
+function parseSteps(text3, mode = "code") {
   const parse = mode === "explain" ? parseExplained : parseStep;
-  const steps2 = contentLines(text2).map((l3) => parse(l3.text, l3.line));
+  const steps2 = contentLines(text3).map((l3) => parse(l3.text, l3.line));
   if (!steps2.length) throw new ComponentError(`steps: write at least one step, as ${mode === "explain" ? EXPLAIN_FORM : FORM}`, 1);
   return steps2;
 }
-var normalize = (text2) => String(text2).replace(/`/g, "").replace(/\s+/g, " ").trim();
+var normalize = (text3) => String(text3).replace(/`/g, "").replace(/\s+/g, " ").trim();
 var labels = (ui) => ui?.steps ?? en_default.ui.steps;
-var fill = (text2, values) => text2.replace(/\{(\w+)\}/g, (m, key) => key in values ? String(values[key]) : m);
+var fill = (text3, values) => text3.replace(/\{(\w+)\}/g, (m, key) => key in values ? String(values[key]) : m);
 function makeLink(steps2, ui, { explorer: explorer2 = null } = {}) {
   const t = labels(ui);
   const keys = steps2.map((s) => normalize(s.item));
@@ -6006,8 +6006,8 @@ src/
   - The Changes view draws added in the theme's ok color, removed faded with a struck-through label, changed with a warn outline, and each marked node with a +, \u2212 or ~ badge. A count row and a Before / Changes / After switch sit under the tree: Before and After show the tree as it was and as it will be, plain and without the items that are not in that view.
   - A line that starts with a marker and a space is always read as a marker. To keep a label that starts with "- ", write \\- item.`,
   example: "```tree\nASD-STE100 | Simplified Technical English\n  Part 1: Writing rules\n    `Section 1` Words\n  Part 2: Dictionary\n    Approved words | one word, one meaning\n```",
-  render(text2, { args, ui, video, link }) {
-    const roots = buildTree(text2);
+  render(text3, { args, ui, video, link }) {
+    const roots = buildTree(text3);
     if (!roots.length) throw new ComponentError("tree needs at least one node", 1);
     return withDelta(treeHtml(roots, /\blist\b/.test(args), ui, link), statesOf(roots), { ui, video });
   }
@@ -6025,11 +6025,11 @@ function treeHtml(roots, listMode, ui, link) {
   return `<div class="am-tree">${listHtml(roots, ui, link)}</div>`;
 }
 var statesOf = (nodes) => nodes.flatMap((n) => [n.state, ...statesOf(n.children)]);
-function buildTree(text2) {
+function buildTree(text3) {
   const roots = [];
   const stack = [];
   let step = 0;
-  String(text2).split("\n").forEach((raw, i) => {
+  String(text3).split("\n").forEach((raw, i) => {
     if (!raw.trim()) return;
     const indent = raw.replace(/\t/g, "  ").match(/^ */)[0].length;
     const node = { ...parseLabel(raw.trim()), indent, step: step++, line: i + 1, children: [] };
@@ -6050,12 +6050,12 @@ function settle(node, inherited) {
 }
 function parseLabel(t) {
   const escaped = /^\\[+\-~] /.test(t);
-  const { mark, text: text2 } = escaped ? { mark: null, text: t.slice(1) } : splitMarker(t);
-  const hi = text2.startsWith("*");
-  const [label, sub = ""] = fields(hi ? text2.slice(1) : text2);
+  const { mark, text: text3 } = escaped ? { mark: null, text: t.slice(1) } : splitMarker(t);
+  const hi = text3.startsWith("*");
+  const [label, sub = ""] = fields(hi ? text3.slice(1) : text3);
   return { label, sub, hi, mark };
 }
-var softBreaks = (html) => html.replace(/(<(?:[^>"']|"[^"]*"|'[^']*')*>)|([^<]+)/g, (_, tag, text2) => tag ?? text2.replace(/\S{12,}/g, (word) => word.replace(/[.@/_:]+(?=[^.@/_:])/g, "$&<wbr>")));
+var softBreaks = (html) => html.replace(/(<(?:[^>"']|"[^"]*"|'[^']*')*>)|([^<]+)/g, (_, tag, text3) => tag ?? text3.replace(/\S{12,}/g, (word) => word.replace(/[.@/_:]+(?=[^.@/_:])/g, "$&<wbr>")));
 var labelHtml = (label) => softBreaks(mdInline(label).replace(/^<code>([^<]*)<\/code>(?=\s*\S)/, '<span class="am-tree-tag">$1</span>'));
 var vattrs = (n) => ` data-key="${esc(n.label)}" data-step="${n.step}"${deltaAttr(n.state)}`;
 var HIDDEN_IN = { before: "added", after: "removed" };
@@ -6126,8 +6126,8 @@ label | limit | unit         \u2190 limit only: the bar fills to the limit
 \`\`\`
 - A row turns red when the value is over the limit. The limit may be written as "max 20".`,
   example: "```limits\nProcedural sentence | 13 / 20 | words\nDescriptive sentence | max 25 | words\nNoun cluster | 4 / 3 | words | over\n```",
-  render(text2, { dir = "ltr", ui } = {}) {
-    const rows = contentLines(text2).map(({ text: t, line }) => parseRow(t, line));
+  render(text3, { dir = "ltr", ui } = {}) {
+    const rows = contentLines(text3).map(({ text: t, line }) => parseRow(t, line));
     if (!rows.length) throw new ComponentError("limits needs at least one line", 1);
     const words3 = { ...EN_WORDS, ...ui?.limits };
     const headroom = rows.some(isOver) ? 1.4 : 1;
@@ -6181,13 +6181,13 @@ var RE = {
   divider: /^==\s*(.+?)\s*==$/,
   msg: /^([^:：]+?)\s*(-->|->)\s*([^:：]+?)\s*(?:[:：]\s*(.*))?$/
 };
-function parseSequence(text2) {
+function parseSequence(text3) {
   const participants = [];
   const add2 = (p) => {
     if (!participants.includes(p)) participants.push(p);
   };
   const steps2 = [];
-  for (const { text: t, line } of contentLines(text2)) {
+  for (const { text: t, line } of contentLines(text3)) {
     let m;
     if (m = t.match(RE.participants)) {
       m[1].split(/[,，]/).map((s) => s.trim()).filter(Boolean).forEach(add2);
@@ -6222,8 +6222,8 @@ note A, C: note across several participants
 \`\`\`
 - Argument num: number the messages.`,
   example: "```sequence\nClient -> Server: SYN\nServer --> Client: SYN-ACK\nClient -> Server: ACK\nnote Client, Server: ESTABLISHED\n```",
-  render(text2, { args, uid, ui, dir = "ltr" }) {
-    const model = parseSequence(text2);
+  render(text3, { args, uid, ui, dir = "ltr" }) {
+    const model = parseSequence(text3);
     return `<figure class="am-diagram am-seq">${layout(model, { num: /\bnum\b/.test(args), id: uid(), ui, dir })}</figure>`;
   }
 };
@@ -8326,16 +8326,16 @@ var ARROW = /^\s*(<->|-->|->)\s*/;
 var SUBTITLE = /^(.*?)\s+\|\s+(.*)$/;
 var MERMAID_ID = /^([A-Za-z_][\w-]*)([\[({]+[^\])}].*)$/;
 var MERMAID_SHAPES = [
-  { open: "([", close: "])", write: (text2) => `(${text2})` },
-  { open: "[[", close: "]]", write: (text2) => `[${text2}]` },
-  { open: "((", close: "))", write: (text2) => `(${text2})` },
-  { open: "{{", close: "}}", write: (text2) => `[${text2}]` },
-  { open: "[/", close: "/]", write: (text2) => `[${text2}]` },
-  { open: "[\\", close: "\\]", write: (text2) => `[${text2}]` },
-  { open: "[(", close: ")]", write: (text2) => `[(${text2})]` },
-  { open: "[", close: "]", write: (text2) => `[${text2}]` },
-  { open: "(", close: ")", write: (text2) => `(${text2})` },
-  { open: "{", close: "}", write: (text2) => `{${text2}}` }
+  { open: "([", close: "])", write: (text3) => `(${text3})` },
+  { open: "[[", close: "]]", write: (text3) => `[${text3}]` },
+  { open: "((", close: "))", write: (text3) => `(${text3})` },
+  { open: "{{", close: "}}", write: (text3) => `[${text3}]` },
+  { open: "[/", close: "/]", write: (text3) => `[${text3}]` },
+  { open: "[\\", close: "\\]", write: (text3) => `[${text3}]` },
+  { open: "[(", close: ")]", write: (text3) => `[(${text3})]` },
+  { open: "[", close: "]", write: (text3) => `[${text3}]` },
+  { open: "(", close: ")", write: (text3) => `(${text3})` },
+  { open: "{", close: "}", write: (text3) => `{${text3}}` }
 ];
 var flow_default = {
   name: "flow",
@@ -8370,15 +8370,15 @@ Client -> Gateway
   - The Changes view draws added in the theme's ok color, removed faded with a struck-through label, changed with a warn outline, and each marked node with a +, \u2212 or ~ badge. A count row and a Before / Changes / After switch sit under the diagram: Before and After show the diagram as it was and as it will be, plain and without the items that are not in that view.
   - A line that starts with a marker and a space is always read as a marker. A marker inside the line, before a node ("A -> + B"), is an error: write it at the start, "+ A -> B". To keep a node name that starts with "- ", write it in brackets: [- Gateway].`,
   example: "```flow LR\n(User) -> Gateway: HTTPS\nGateway -> Auth & *Service\nService -> [(Database)]\ngroup Backend: Auth, Service\n```",
-  render(text2, { args, uid, ui, warn, video, link, line, dir: pageDir = "ltr" }) {
-    const model = parseFlow(text2, line);
+  render(text3, { args, uid, ui, warn, video, link, line, dir: pageDir = "ltr" }) {
+    const model = parseFlow(text3, line);
     model.warnings.forEach((w) => warn?.(w));
     const flowDir = (args.match(/\b(TB|LR|BT|RL)\b/i)?.[1] ?? "TB").toUpperCase();
     const html = `<figure class="am-diagram am-flow">${layout2(model, DIRS.has(flowDir) ? flowDir : "TB", uid(), ui, pageDir, video ? void 0 : warn, link)}</figure>`;
     return withDelta(html, [...model.nodes.values(), ...model.edges, ...model.groups].map((x2) => x2.state ?? null), { ui, video });
   }
 };
-function parseFlow(text2, base) {
+function parseFlow(text3, base) {
   const nodes = /* @__PURE__ */ new Map();
   const edges = [];
   const groups = [];
@@ -8397,7 +8397,7 @@ function parseFlow(text2, base) {
     }
     return spec.id;
   };
-  for (const { text: raw, line } of contentLines(text2)) {
+  for (const { text: raw, line } of contentLines(text3)) {
     const { mark, text: t } = splitMarker(raw);
     const g = t.match(/^group\s+(.+?)\s*[:：]\s*(.+)$/i);
     if (g) {
@@ -8528,7 +8528,7 @@ function parseNode(t, start, line) {
   const [name2, sub] = splitSubtitle(label);
   return { node: { id: name2, label: name2, ...sub && { sub }, shape: bracket?.shape ?? "rect", explicit: Boolean(bracket), hi }, end };
 }
-var unbar = (text2) => text2.replaceAll("\\|", "|");
+var unbar = (text3) => text3.replaceAll("\\|", "|");
 function splitSubtitle(label) {
   const m = label.match(SUBTITLE);
   return m ? [unbar(m[1]), unbar(m[2])] : [unbar(label)];
@@ -8898,14 +8898,14 @@ Polling -> Open: reply
   - The Changes view draws added in the theme's ok color, removed faded with a struck-through label, changed with a warn outline, and each marked state with a +, \u2212 or ~ badge. A count row and a Before / Changes / After switch sit under the diagram.
   - A line that starts with a marker and a space is always read as a marker. A marker inside the line, before a state ("A -> + B"), is an error: write it at the start, "+ A -> B".`,
   example: "```state LR\n[*] -> Idle\nIdle -> Connecting: connect()\nConnecting -> Open: SYN-ACK\nConnecting -> Closed: RST\nOpen -> Open: retransmit\nOpen -> Closed: close()\nClosed -> [*]\n```",
-  render(text2, { args, uid, ui, video, link, dir: pageDir = "ltr" }) {
-    const model = parseState(text2);
+  render(text3, { args, uid, ui, video, link, dir: pageDir = "ltr" }) {
+    const model = parseState(text3);
     const dir = (args.match(/\b(TB|LR|BT|RL)\b/i)?.[1] ?? "TB").toUpperCase();
     const html = `<figure class="am-diagram am-state">${layout3(model, DIRS2.has(dir) ? dir : "TB", uid(), ui, pageDir, video, link)}</figure>`;
     return withDelta(html, [...model.nodes.values(), ...model.edges].map((x2) => x2.state ?? null), { ui, video });
   }
 };
-function parseState(text2) {
+function parseState(text3) {
   const nodes = /* @__PURE__ */ new Map();
   const edges = [];
   const lines = /* @__PURE__ */ new Set();
@@ -8921,7 +8921,7 @@ function parseState(text2) {
     if (name2 !== "[*]") return add2(name2, name2, "state", line, mark);
     return add2(side === "from" ? INITIAL : FINAL, "[*]", side === "from" ? "initial" : "final", line, mark);
   };
-  for (const { text: raw, line: n } of contentLines(text2)) {
+  for (const { text: raw, line: n } of contentLines(text3)) {
     const { mark, text: t } = splitMarker(raw);
     if (t.includes("\0")) throw new ComponentError(`state: a state name cannot contain U+0000: "${raw}"`, n);
     const state = markState(mark);
@@ -8975,11 +8975,11 @@ function checkMermaid(t, raw, mark, line) {
 }
 function checkTransitions(edges, nodes) {
   const keyOf = (e) => `${e.from}\0${e.to}\0${e.label}`;
-  const text2 = (e) => `${nodes.get(e.from).label} -> ${nodes.get(e.to).label}${e.label ? `: ${e.label}` : ""}`;
+  const text3 = (e) => `${nodes.get(e.from).label} -> ${nodes.get(e.to).label}${e.label ? `: ${e.label}` : ""}`;
   for (const e of edges.filter((x2) => x2.state)) {
     const plain = edges.find((x2) => !x2.state && keyOf(x2) === keyOf(e));
     if (plain) {
-      throw new ComponentError(`state: the transition ${text2(e)} is written unmarked on line ${plain.line} and as ${e.state === "added" ? "+" : "-"} here. Mark every line of that transition, or none`, e.line);
+      throw new ComponentError(`state: the transition ${text3(e)} is written unmarked on line ${plain.line} and as ${e.state === "added" ? "+" : "-"} here. Mark every line of that transition, or none`, e.line);
     }
   }
 }
@@ -9036,8 +9036,8 @@ function layout3(model, rankdir, id, ui, pageDir = "ltr", video = false, link) {
   const edgeSvg = drawn.map(({ e, data, points }) => {
     const head = e.state ? `${id}-arrow-${e.state}` : `${id}-arrow`;
     const path = `<path class="am-edge" d="${smoothPath(points)}" marker-end="url(#${head})"/>`;
-    const text2 = e.label ? edgeLabelSvg(e.label, data.x, data.y, pageDir) : "";
-    return `<g data-step="${stepOf2.get(e.line)}"${deltaAttr(e.state)}${endsOf(e)}>${path}${text2}</g>`;
+    const text3 = e.label ? edgeLabelSvg(e.label, data.x, data.y, pageDir) : "";
+    return `<g data-step="${stepOf2.get(e.line)}"${deltaAttr(e.state)}${endsOf(e)}>${path}${text3}</g>`;
   });
   const seen = /* @__PURE__ */ new Map();
   const loopSpecs = loops.map((e) => {
@@ -9055,8 +9055,8 @@ function layout3(model, rankdir, id, ui, pageDir = "ltr", video = false, link) {
   const loopsSvg = loopSpecs.map(({ e, ...spec }) => {
     const head = e.state ? `${id}-arrow-${e.state}` : `${id}-arrow`;
     const path = `<path class="am-edge" d="${loopPath(spec)}" marker-end="url(#${head})"/>`;
-    const text2 = e.label && spec.label ? edgeLabelSvg(e.label, spec.label.x, spec.label.y, pageDir) : "";
-    return `<g data-step="${stepOf2.get(e.line)}"${deltaAttr(e.state)}${endsOf(e)}>${path}${text2}</g>`;
+    const text3 = e.label && spec.label ? edgeLabelSvg(e.label, spec.label.x, spec.label.y, pageDir) : "";
+    return `<g data-step="${stepOf2.get(e.line)}"${deltaAttr(e.state)}${endsOf(e)}>${path}${text3}</g>`;
   });
   const nodeSvg = [...nodes.values()].map((n) => {
     const { x: x2, y: y2 } = centre(n.id);
@@ -9192,19 +9192,19 @@ Order
   - The Changes view draws added in the theme's ok color, removed faded with struck-through text, changed with a warn outline, and each marked entity with a +, \u2212 or ~ badge. A marked field row gets a tinted band and its sign at the start of the row. A count row (entities, fields and written relationship lines) and a Before / Changes / After switch sit under the diagram: Before and After show the schema as it was and as it will be, plain and without the items that are not in that view.
   - A line that starts with a marker and a space is always read as a marker.`,
   example: "```er LR\n*User\n  id PK\n  email string UK\nOrder\n  id PK\n  user_id FK -> User\nUser 1--* Order: places\n```",
-  render(text2, { args, ui, video, dir: pageDir = "ltr" }) {
-    const model = parseEr(text2);
+  render(text3, { args, ui, video, dir: pageDir = "ltr" }) {
+    const model = parseEr(text3);
     const dir = (args.match(/\b(TB|LR|BT|RL)\b/i)?.[1] ?? "TB").toUpperCase();
     const html = `<figure class="am-diagram am-er">${layout4(model, DIRS3.has(dir) ? dir : "TB", ui, pageDir)}</figure>`;
     const states = [...model.entities.values()].flatMap((e) => [e.state, ...e.fields.map((x2) => x2.state)]).concat(model.written.map((rel) => rel.state));
     return withDelta(html, states.map((state) => state ?? null), { ui, video });
   }
 };
-function parseEr(text2) {
+function parseEr(text3) {
   const entities = /* @__PURE__ */ new Map();
   const written = [];
   let current = null;
-  for (const { raw, text: line, line: n } of contentLines(text2)) {
+  for (const { raw, text: line, line: n } of contentLines(text3)) {
     const { mark, text: body } = splitMarker(line);
     const state = markState(mark);
     if (/^\s/.test(raw)) {
@@ -9294,8 +9294,8 @@ function parseField(line, n) {
 }
 function erLineOf(mermaid) {
   const [, from, left, right, to, label] = mermaid;
-  const text2 = label?.trim();
-  return `${from} ${MERMAID_CARDS[left]}--${MERMAID_CARDS[right]} ${to}${text2 ? `: ${text2}` : ""}`;
+  const text3 = label?.trim();
+  return `${from} ${MERMAID_CARDS[left]}--${MERMAID_CARDS[right]} ${to}${text3 ? `: ${text3}` : ""}`;
 }
 function relationships({ entities, written }) {
   const ends = (...names2) => {
@@ -9439,15 +9439,15 @@ function nodeSvgOf(entity, x2, y2, size, step, pageDir) {
 function loopSvg({ rel, a, b, c, away, label }, step, pageDir) {
   const path = `<path class="am-edge" d="${loopPath({ a, b, c })}"/>`;
   const ends = `${endMark(a, { x: a.x + away.x, y: a.y + away.y }, rel.fromCard)}${endMark(b, { x: b.x + away.x, y: b.y + away.y }, rel.toCard)}`;
-  const text2 = label ? labelSvg(rel.label, label.x, label.y, pageDir) : "";
-  return `<g data-step="${step}"${deltaAttr(rel.state)}>${path}${ends}${text2}</g>`;
+  const text3 = label ? labelSvg(rel.label, label.x, label.y, pageDir) : "";
+  return `<g data-step="${step}"${deltaAttr(rel.state)}>${path}${ends}${text3}</g>`;
 }
-function labelWidth2(text2) {
-  return measure(text2, EDGE_FS2) + 10;
+function labelWidth2(text3) {
+  return measure(text3, EDGE_FS2) + 10;
 }
-function labelSvg(text2, x2, y2, pageDir) {
-  const w = labelWidth2(text2);
-  return `<g class="am-edge-label"><rect x="${f(x2 - w / 2)}" y="${f(y2 - 9)}" width="${f(w)}" height="18" rx="3"/>${textLines([text2], x2, y2, LH4, "", pageDir)}</g>`;
+function labelSvg(text3, x2, y2, pageDir) {
+  const w = labelWidth2(text3);
+  return `<g class="am-edge-label"><rect x="${f(x2 - w / 2)}" y="${f(y2 - 9)}" width="${f(w)}" height="18" rx="3"/>${textLines([text3], x2, y2, LH4, "", pageDir)}</g>`;
 }
 function endsSvg(points, rel) {
   if (points.length < 2) return "";
@@ -9487,11 +9487,11 @@ var RELATION = /^(\S+)\s+(--\|>|\.\.\|>|\*--|o--|-->|\.\.>|--)\s+([^\s:]+)(?:\s*
 var METHOD = /^[+\-#~]?\s*[^:\s(]+\s*\(/;
 var ROW = 20;
 var PAD2 = 12;
-function parseClass(text2) {
+function parseClass(text3) {
   const classes = /* @__PURE__ */ new Map();
   const relations = [];
   let current;
-  for (const { raw, text: line, line: n } of contentLines(text2)) {
+  for (const { raw, text: line, line: n } of contentLines(text3)) {
     if (/^\s/.test(raw)) {
       if (!current) throw new ComponentError("class: write a class or interface before its indented members", n);
       current.members.push(line);
@@ -9542,8 +9542,8 @@ User ..|> Store: implements
 - Declare both ends of every link. Self-links and parallel links are supported. The default direction is TB.`,
   example: "```class LR\ninterface Store\n  +find(id: string): User\nclass UserStore\n  -users: User[]\n  +find(id: string): User\nUserStore ..|> Store: implements\n```",
   // render lays out measured UML boxes with dagre and emits the same themed SVG hooks as the other diagrams.
-  render(text2, { args = "", uid, ui, dir = "ltr" }) {
-    const { classes, relations } = parseClass(text2);
+  render(text3, { args = "", uid, ui, dir = "ltr" }) {
+    const { classes, relations } = parseClass(text3);
     const id = uid();
     const g = new $o.graphlib.Graph({ multigraph: true });
     g.setGraph({ rankdir: args.match(/\b(TB|LR|BT|RL)\b/i)?.[1].toUpperCase() ?? "TB", nodesep: 44, ranksep: 64, marginx: 18, marginy: 18 });
@@ -9582,12 +9582,12 @@ User ..|> Store: implements
       let top2 = y2;
       const rows = c.groups.map((group, k) => {
         const separator = k ? `<path class="am-edge" d="M${f(x2)},${f(top2)} h${f(c.width)}"/>` : "";
-        const text3 = group.map((member, n) => {
+        const text4 = group.map((member, n) => {
           const kind2 = !k && !n && c.kind !== "class";
           return `<text class="am-node-text" x="${f(k ? dir === "rtl" ? x2 + c.width - PAD2 : x2 + PAD2 : c.x)}" y="${f(top2 + PAD2 / 2 + ROW * (n + 0.5))}" text-anchor="${k ? "start" : "middle"}" dominant-baseline="central"${k || kind2 ? ` style="font-size:${DRAWING.field}px${kind2 ? ";font-style:italic;opacity:0.65" : ""}"` : ""}>${esc(svgLine(member, dir))}</text>`;
         }).join("");
         top2 += group.length * ROW + PAD2;
-        return separator + text3;
+        return separator + text4;
       }).join("");
       return `<g class="am-node am-node--rect${c.hi ? " am-node--hi" : ""}" data-key="${esc(c.name)}" data-step="${c.line - 1}"><rect class="am-node-shape" x="${f(x2)}" y="${f(y2)}" width="${f(c.width)}" height="${f(c.height)}" rx="3"/>${rows}</g>`;
     });
@@ -9606,12 +9606,12 @@ function apiState(mark, parent, line) {
   const state = inherited ?? own;
   return state ? { state } : {};
 }
-var identifier = (text2) => text2.split(/(?<=[_./,:<>|-])(?=.)|(?<=[a-z0-9])(?=[A-Z])/).map(esc).join("<wbr>");
-function parseApi(text2) {
+var identifier = (text3) => text3.split(/(?<=[_./,:<>|-])(?=.)|(?<=[a-z0-9])(?=[A-Z])/).map(esc).join("<wbr>");
+function parseApi(text3) {
   const endpoints = [];
   let endpoint;
   let current;
-  for (const { raw, text: source, line: n } of contentLines(text2)) {
+  for (const { raw, text: source, line: n } of contentLines(text3)) {
     const { mark, text: line } = splitMarker(source);
     if (/^\s/.test(raw)) {
       const [spec, ...description] = line.split(/(?<!\\)\|/).map((part) => part.replace(/\\\|/g, "|"));
@@ -9677,8 +9677,8 @@ response 400 Error
 - This displays a contract; it does not send requests or import OpenAPI / protobuf files.`,
   example: "```api\nRPC users.UserService/GetUser\nrequest GetUserRequest\n  id string required\nresponse OK User\n  id string required\n  email string optional\nresponse NOT_FOUND\n```",
   // render emits semantic tables, escaping every author-supplied contract value and translating the surrounding labels.
-  render(text2, { ui, video } = {}) {
-    const { endpoints } = parseApi(text2);
+  render(text3, { ui, video } = {}) {
+    const { endpoints } = parseApi(text3);
     const words3 = ui?.api ?? FALLBACK.ui.api;
     const VISIBLE = { before: (state) => state !== "added", after: (state) => state !== "removed" };
     const hideIn = (needed) => {
@@ -9736,8 +9736,8 @@ function previewEnd(lines, openIdx) {
   }
   return -1;
 }
-function readAsk(text2) {
-  const lines = String(text2).split("\n");
+function readAsk(text3) {
+  const lines = String(text3).split("\n");
   let question = null;
   const options = [];
   let current = null;
@@ -9798,9 +9798,9 @@ The question, one sentence
 - Place the ask in the panel whose content the answer changes. The Reply button turns the answers into one reply.`,
   example: "```ask\nWhich cache do we use?\n* Redis | keeps data after a restart\n- Memcached | simpler, no disk\n```",
   // The text the STE check reads: options are list items; the note reads as a second clause of the item. A preview is a picture, not prose.
-  lint(text2) {
+  lint(text3) {
     const out = [];
-    const lines = String(text2).split("\n");
+    const lines = String(text3).split("\n");
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       const close = line.match(PREVIEW_OPEN) ? previewEnd(lines, i) : -1;
@@ -9818,10 +9818,10 @@ The question, one sentence
    * Render the ask fieldset. A preview is passed to the caller's nested block renderer,
    * so it can use any component, html or svg.
    */
-  render(text2, { args, uid, ui = {}, line = 0, render }) {
+  render(text3, { args, uid, ui = {}, line = 0, render }) {
     const multi = /(^|\s)multi(\s|$)/.test(args);
     const cards = /(^|\s)cards(\s|$)/.test(args);
-    const { question, options } = readAsk(text2);
+    const { question, options } = readAsk(text3);
     if (options.length < 2 || options.length > 6) throw new ComponentError(`ask: write 2 to 6 options, not ${options.length}`, question.line);
     const suggested = options.filter((o) => o.suggested).length;
     if (!multi && suggested !== 1) {
@@ -9916,9 +9916,9 @@ var SLANT = 40;
 var SLANT_MAX = 140;
 var [COS, SIN] = [Math.cos(SLANT * Math.PI / 180), Math.sin(SLANT * Math.PI / 180)];
 var LEGEND_LH = 18;
-function shorten(text2, max, size) {
-  if (measure(text2, size) <= max) return text2;
-  const chars = [...text2];
+function shorten(text3, max, size) {
+  if (measure(text3, size) <= max) return text3;
+  const chars = [...text3];
   while (chars.length > 1 && measure(`${chars.join("")}\u2026`, size) > max) chars.pop();
   return `${chars.join("").trimEnd()}\u2026`;
 }
@@ -10296,9 +10296,9 @@ Memcached  | 9   | 31
 - * before a label highlights the row. bar: with one series its bar uses the accent color, with several it keeps its series colors, and the other rows turn gray. line: the row's points are larger and carry their value, with a thin dashed guide line (several series: the values in a column beside it); the lines keep their colors. pie: the slice keeps its color and the other slices turn gray.
 - With more than one series the chart has a legend. Up to 12 bars carry their value; a collapsed table under the chart holds all the numbers.`,
   example: "```chart bar unit=ms\n       | p50 | p95\n* Redis     | 12  | 40\nMemcached   | 9   | 31\nPostgres    | 28  | 95\n```",
-  render(text2, { args = "", dir = "ltr", ui, video } = {}) {
+  render(text3, { args = "", dir = "ltr", ui, video } = {}) {
     const options = parseOptions(args);
-    const data = parseChart(text2, options.type);
+    const data = parseChart(text3, options.type);
     const words3 = { ...EN_WORDS2, ...ui?.chart };
     const label = diagramLabel({ ...ui, chart: words3.name }, "chart", data.rows.map((r) => r.label));
     const svg = draw(options, data, { dir, label });
@@ -10318,8 +10318,8 @@ function parseOptions(args) {
   if (extra) throw new ComponentError(`chart has no ${extra}= option; the only option is unit= (the panel title is the chart title)`, 0);
   return { type, horizontal: modifiers.includes("horizontal"), unit: typeof attrs.unit === "string" ? attrs.unit : "" };
 }
-function parseChart(text2, type = "bar") {
-  const lines = contentLines(text2);
+function parseChart(text3, type = "bar") {
+  const lines = contentLines(text3);
   if (!lines.length) throw new ComponentError("chart needs a table: a label and a number on each line", 1);
   const head = fields(lines[0].text).slice(1);
   const named = head.length > 0 && head.every((cell) => !NUMBER.test(cell));
@@ -10373,7 +10373,7 @@ function parseRow2(t, line, width, series, type) {
   return { label, values, hi, line };
 }
 function dataTable({ series, rows }, { type, unit }, words3) {
-  const cell = (text2) => `<td dir="ltr">${esc(text2)}</td>`;
+  const cell = (text3) => `<td dir="ltr">${esc(text3)}</td>`;
   const pie = type === "pie";
   const total = pie ? rows.reduce((sum2, r) => sum2 + r.values[0], 0) : 0;
   const shares = pie && unit !== "%";
@@ -10611,14 +10611,14 @@ function splitSections(lines, start, errors, notes) {
 var TABLE_ROW = /^(?! {4}|\t)\s*\|.*\|\s*$/;
 var DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 function cellCount(row) {
-  const text2 = row.trim();
+  const text3 = row.trim();
   const pipes = [];
   let slashes = 0;
-  for (let i = 0; i < text2.length; i++) {
-    if (text2[i] === "|" && slashes % 2 === 0) pipes.push(i);
-    slashes = text2[i] === "\\" ? slashes + 1 : 0;
+  for (let i = 0; i < text3.length; i++) {
+    if (text3[i] === "|" && slashes % 2 === 0) pipes.push(i);
+    slashes = text3[i] === "\\" ? slashes + 1 : 0;
   }
-  return pipes.length + 1 - (pipes[0] === 0 ? 1 : 0) - (pipes.at(-1) === text2.length - 1 ? 1 : 0);
+  return pipes.length + 1 - (pipes[0] === 0 ? 1 : 0) - (pipes.at(-1) === text3.length - 1 ? 1 : 0);
 }
 var RAW_HTML_BLOCK = /^ {0,3}<(pre|script|style|textarea)(?=[\s>]|$)/i;
 var HTML_BLOCK = /^ {0,3}<\/?[A-Za-z][\w-]*(?=[\s/>]|$)/;
@@ -10705,8 +10705,8 @@ function findFenceClose(lines, openIdx, marker) {
   }
   return -1;
 }
-function parseHeading(text2) {
-  let rest = text2;
+function parseHeading(text3) {
+  let rest = text3;
   let attrs = {};
   const attrMatch = rest.match(ATTR_BLOCK);
   if (attrMatch) {
@@ -10732,8 +10732,8 @@ var LEAD_LABEL = /^((?:[ \t]*\n)*)[ \t]{0,3}(?:\*\*lead[ \t]*[:：]\*\*|\*\*lead
 function dropLeadLabel(intro) {
   const [first, ...rest] = intro;
   if (first?.type !== "md" || !LEAD_LABEL.test(first.text)) return intro;
-  const text2 = first.text.replace(LEAD_LABEL, "$1");
-  return text2.trim() ? [{ ...first, text: text2 }, ...rest] : rest;
+  const text3 = first.text.replace(LEAD_LABEL, "$1");
+  return text3.trim() ? [{ ...first, text: text3 }, ...rest] : rest;
 }
 function dropLeadWrapper(intro) {
   const [first] = intro;
@@ -10742,7 +10742,7 @@ function dropLeadWrapper(intro) {
   const open = lines.findIndex((l3) => l3.trim());
   const colon = lines[open]?.match(COLON_OPEN);
   if (colon?.[2].toLowerCase() !== "lead" || colon[3]?.trim()) return { intro, line: null };
-  const spots = intro.flatMap((b, at3) => b.type === "md" ? b.text.split("\n").map((text2, row) => ({ at: at3, row, text: text2 })) : []);
+  const spots = intro.flatMap((b, at3) => b.type === "md" ? b.text.split("\n").map((text3, row) => ({ at: at3, row, text: text3 })) : []);
   const close = spots[findColonClose(spots.map((s) => s.text), open, colon[1], "lead")];
   const blank = (at3, row) => at3 === 0 && row === open || at3 === close?.at && row === close?.row;
   const blocks = intro.map((b, at3) => b.type === "md" ? { ...b, text: b.text.split("\n").map((l3, row) => blank(at3, row) ? "" : l3).join("\n") } : b);
@@ -11060,8 +11060,8 @@ var MAX_SENTENCES = 6;
 var ABBR = /\b(e\.g|i\.e|etc|vs|cf|approx|Fig|No)\./gi;
 var PASSIVE = /\b(?:am|is|are|was|were|be|been|being)\s+(?:\w+ly\s+)?(\w+ed|known|done|made|given|taken|seen|written|built|shown|sent|kept|held|found|set|put|run|begun|chosen|driven|broken)\b/i;
 var EN_RE = Object.entries(EN_WORDS3).sort((a, b) => b[0].length - a[0].length).map(([word, suggestion]) => ({ re: new RegExp(`\\b${word.replace(/ /g, "\\s+")}\\b`, "gi"), word, suggestion }));
-function splitSentences(text2) {
-  const masked = text2.replace(ABBR, (m) => m.replace(/\./g, "\0"));
+function splitSentences(text3) {
+  const masked = text3.replace(ABBR, (m) => m.replace(/\./g, "\0"));
   const parts = masked.match(/[^。！？；!?;]+?(?:[。！？；!?;]+|\.(?=\s|$)|$)|[^.]+?\.(?=\s|$)/g) ?? [];
   return parts.map((s) => s.replace(/\u0000/g, ".").trim()).filter(Boolean);
 }
@@ -11099,10 +11099,10 @@ function lintDoc(doc2, language) {
   return warnings;
 }
 var QUOTED = /"[^"\n]*"|“[^“”\n]*”|「[^「」\n]*」|『[^『』\n]*』|«[^«»\n]*»|„[^„“\n]*“/g;
-function clean(text2) {
-  return stripMath(text2.replace(/~~[^~]*~~/g, "").replace(/`[^`]*`/g, "").replace(QUOTED, "")).replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "").replace(/[*_]{1,3}/g, "");
+function clean(text3) {
+  return stripMath(text3.replace(/~~[^~]*~~/g, "").replace(/`[^`]*`/g, "").replace(QUOTED, "")).replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "").replace(/[*_]{1,3}/g, "");
 }
-function lintMarkdown(text2, startLine, out, family) {
+function lintMarkdown(text3, startLine, out, family) {
   let para = null;
   const flush = () => {
     if (para && para.count > MAX_SENTENCES) {
@@ -11112,7 +11112,7 @@ function lintMarkdown(text2, startLine, out, family) {
   };
   let inHtml = false;
   let inMath = false;
-  text2.split("\n").forEach((raw, i) => {
+  text3.split("\n").forEach((raw, i) => {
     const line = startLine + i;
     const t = raw.trim();
     if (/^<(div|svg|table|details|figure)/i.test(t)) inHtml = true;
@@ -11150,10 +11150,10 @@ function lintMarkdown(text2, startLine, out, family) {
   });
   flush();
 }
-function checkUnit(text2, line, kind2, out, family) {
-  const sentences = splitSentences(text2);
+function checkUnit(text3, line, kind2, out, family) {
+  const sentences = splitSentences(text3);
   const zhFamily = family === "auto" || family === "zh";
-  const ja = family === "ja" || zhFamily && isJapanese(text2);
+  const ja = family === "ja" || zhFamily && isJapanese(text3);
   const chineseRules = zhFamily && !ja;
   const englishRules = family !== "neutral";
   for (const s of sentences) {
@@ -11169,9 +11169,9 @@ function checkUnit(text2, line, kind2, out, family) {
     }
   }
   const lexical = [
-    ...(englishRules ? EN_RE : []).flatMap(({ re: re2, suggestion }) => [...text2.matchAll(re2)].map((m) => ({ index: m.index, rule: "word", message: `not recommended: "${m[0]}"`, suggestion }))),
-    ...(chineseRules ? ZH_LIGHT_VERBS : []).flatMap(({ re: re2, label }) => [...text2.matchAll(re2)].map((m) => ({ index: m.index, rule: "word", message: `light verb "${m[0]}" (${label})`, suggestion: `use "${m[1]}"` }))),
-    ...(chineseRules ? ZH_WORDS : []).flatMap(({ re: re2, suggestion }) => [...text2.matchAll(re2)].map((m) => ({ index: m.index, rule: "word", message: `not recommended: "${m[0]}"`, suggestion })))
+    ...(englishRules ? EN_RE : []).flatMap(({ re: re2, suggestion }) => [...text3.matchAll(re2)].map((m) => ({ index: m.index, rule: "word", message: `not recommended: "${m[0]}"`, suggestion }))),
+    ...(chineseRules ? ZH_LIGHT_VERBS : []).flatMap(({ re: re2, label }) => [...text3.matchAll(re2)].map((m) => ({ index: m.index, rule: "word", message: `light verb "${m[0]}" (${label})`, suggestion: `use "${m[1]}"` }))),
+    ...(chineseRules ? ZH_WORDS : []).flatMap(({ re: re2, suggestion }) => [...text3.matchAll(re2)].map((m) => ({ index: m.index, rule: "word", message: `not recommended: "${m[0]}"`, suggestion })))
   ];
   out.push(...lexical.sort((a, b) => a.index - b.index).map(({ index, ...w }) => ({ line, ...w })));
   for (const s of sentences) {
@@ -11179,7 +11179,7 @@ function checkUnit(text2, line, kind2, out, family) {
     if ((s.match(/的/g) ?? []).length >= 3) out.push({ line, rule: "de-chain", message: `chained "\u7684": ${s}`, suggestion: 'split the sentence or remove extra "\u7684"' });
   }
   for (const c of chineseRules ? ZH_CLICHES : []) {
-    if (text2.includes(c)) out.push({ line, rule: "cliche", message: `clich\xE9 "${c}"`, suggestion: "delete it or state a concrete fact" });
+    if (text3.includes(c)) out.push({ line, rule: "cliche", message: `clich\xE9 "${c}"`, suggestion: "delete it or state a concrete fact" });
   }
   return sentences.length;
 }
@@ -11249,17 +11249,17 @@ var SCRIPT_LANGUAGES = [
 var HANGUL = new RegExp("\\p{Script=Hangul}", "u");
 var SIMPLIFIED = new Set(SIMPLIFIED_ONLY);
 var TRADITIONAL = new Set(TRADITIONAL_ONLY);
-function hanLanguage(text2) {
+function hanLanguage(text3) {
   let simplified = 0;
   let traditional = 0;
-  for (const ch of text2) {
+  for (const ch of text3) {
     if (SIMPLIFIED.has(ch)) simplified++;
     else if (TRADITIONAL.has(ch)) traditional++;
   }
   return traditional > simplified ? "zh-Hant" : "zh";
 }
-function detectLang(text2) {
-  const draft = String(text2);
+function detectLang(text3) {
+  const draft = String(text3);
   let cjk = 0;
   let hangul = 0;
   let latin = 0;
@@ -11284,10 +11284,10 @@ function detectLang(text2) {
 }
 function canonicalTag(value) {
   if (typeof value !== "string") return null;
-  const text2 = value.trim().replace(/_/g, "-");
-  if (!text2) return null;
+  const text3 = value.trim().replace(/_/g, "-");
+  if (!text3) return null;
   try {
-    const tag = Intl.getCanonicalLocales(text2)[0];
+    const tag = Intl.getCanonicalLocales(text3)[0];
     const { language } = new Intl.Locale(tag);
     return !language || language === "und" ? null : tag;
   } catch {
@@ -11303,9 +11303,9 @@ function directionOf(locale) {
   const info = typeof locale.getTextInfo === "function" ? locale.getTextInfo() : locale.textInfo;
   return info?.direction === "rtl" ? "rtl" : "ltr";
 }
-function resolveLanguage({ declared, previous, text: text2 = "" }) {
+function resolveLanguage({ declared, previous, text: text3 = "" }) {
   const declaredTag = canonicalTag(declared);
-  const tag = declaredTag ?? canonicalTag(previous) ?? detectLang(text2);
+  const tag = declaredTag ?? canonicalTag(previous) ?? detectLang(text3);
   const locale = new Intl.Locale(tag).maximize();
   const entry = findLanguage(locale.language, locale.script);
   const labels2 = entry ?? FALLBACK;
@@ -11339,8 +11339,8 @@ var CJK = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}";
 var JOINED = "(?:[\\p{M}\\u{1F3FB}-\\u{1F3FF}\\u{E0020}-\\u{E007F}]|\\u200D\\S)*";
 var TOKEN2 = new RegExp(`[\\u{1F1E6}-\\u{1F1FF}]{2}|[${CJK}]${JOINED}|(?:(?![${CJK}])[\\p{L}\\p{M}\\p{N}_])+|\\s+|[^\\s\\p{L}\\p{M}\\p{N}_]${JOINED}`, "gu");
 var MIN_SHARED = 0.5;
-var tokensOf = (text2) => text2.match(TOKEN2) ?? [];
-var nonSpaceLength = (text2) => text2.replace(/\s+/g, "").length;
+var tokensOf = (text3) => text3.match(TOKEN2) ?? [];
+var nonSpaceLength = (text3) => text3.replace(/\s+/g, "").length;
 function tokenSteps(a, b) {
   const width = b.length + 1;
   const common = new Uint32Array((a.length + 1) * width);
@@ -11399,8 +11399,8 @@ var headPath = (line) => {
   const path = line.slice(4).split("	")[0].trim().replace(/^[ab]\//, "");
   return path === "/dev/null" ? "" : path;
 };
-function parseDiff(text2, start) {
-  const lines = text2.split("\n");
+function parseDiff(text3, start) {
+  const lines = text3.split("\n");
   while (lines.length && lines[lines.length - 1] === "") lines.pop();
   const numbered = start !== void 0 || lines.some((l3) => HUNK.test(l3));
   const rows = [];
@@ -11555,8 +11555,8 @@ function parseCodeArgs(args, diff = false) {
   for (const [key, value] of Object.entries(attrs)) {
     if (value !== true && !keys.has(key)) throw new CodeError(`unknown code block setting "${key}"; use ${[...keys].join(", ")}`, 0, diff ? DIFF_EXAMPLE : CODE_EXAMPLE);
   }
-  const text2 = (key) => typeof attrs[key] === "string" || typeof attrs[key] === "number" ? String(attrs[key]) : void 0;
-  return { src: text2("src"), lines: text2("lines"), hl: text2("hl"), title: text2("title"), start: text2("start"), file: text2("file") };
+  const text3 = (key) => typeof attrs[key] === "string" || typeof attrs[key] === "number" ? String(attrs[key]) : void 0;
+  return { src: text3("src"), lines: text3("lines"), hl: text3("hl"), title: text3("title"), start: text3("start"), file: text3("file") };
 }
 function localPath(ref, baseDir) {
   const path = resolve(baseDir, ref);
@@ -11610,7 +11610,7 @@ function readEmbeddedCode(html) {
     [...inner.matchAll(LINE_SPAN)].map((m) => unescapeHtml(m[1]))
   ]));
 }
-function renderCode({ lang, args, text: text2, linked = false }, { baseDir = process.cwd(), known = /* @__PURE__ */ new Map(), ui = {}, copy = true } = {}) {
+function renderCode({ lang, args, text: text3, linked = false }, { baseDir = process.cwd(), known = /* @__PURE__ */ new Map(), ui = {}, copy = true } = {}) {
   const isDiff = lang === "diff";
   const opts = parseCodeArgs(args, isDiff);
   if (isDiff && opts.src) throw new CodeError("a diff block takes the diff you paste; src= is not supported for it yet, so paste the diff into the block", 0, DIFF_EXAMPLE);
@@ -11619,7 +11619,7 @@ function renderCode({ lang, args, text: text2, linked = false }, { baseDir = pro
   let body;
   let first = 1;
   if (opts.src) {
-    if (text2.trim()) throw new CodeError("a block with src= takes its code from the file; leave the block empty");
+    if (text3.trim()) throw new CodeError("a block with src= takes its code from the file; leave the block empty");
     body = readSlice(opts.src, range, baseDir) ?? known.get(`${opts.src}#${opts.lines ?? ""}`);
     if (!body) {
       const where2 = localPath(opts.src, baseDir) ? "not found" : `outside the current folder ${baseDir}; only files inside it are quoted`;
@@ -11627,7 +11627,7 @@ function renderCode({ lang, args, text: text2, linked = false }, { baseDir = pro
     }
     first = range?.from ?? 1;
   } else {
-    body = text2.split("\n");
+    body = text3.split("\n");
     if (opts.start) first = parseRange(opts.start, "start").from;
   }
   if (body.length > MAX_CODE_LINES) throw new CodeError(`the block has ${body.length} lines; quote ${MAX_CODE_LINES} lines at most, and pick the lines that make the point`);
@@ -11635,7 +11635,7 @@ function renderCode({ lang, args, text: text2, linked = false }, { baseDir = pro
   if (SECRET_TEXT.test(slice)) throw new CodeError(`${opts.src ? `"${opts.src}"` : "the block"} looks like it holds a key or a token; it is not embedded. Quote other lines or write a sketch`);
   const copyButton = copy ? `<button class="am-code-copy" type="button" data-am="copy-code" data-done="${esc(ui.done ?? "Copied \u2713")}" data-failed="${esc(ui.failed ?? "Copy failed")}">${esc(ui.copyCode ?? "Copy")}</button>` : "";
   const long = body.length > LONG_CODE_LINES ? [{ rule: "code-length", message: `the block has ${body.length} lines; readers skim past long code. Pick the 10 to ${LONG_CODE_LINES} lines that make the point` }] : [];
-  if (isDiff) return renderDiff(text2, opts, { copyButton, long });
+  if (isDiff) return renderDiff(text3, opts, { copyButton, long });
   const last = first + body.length - 1;
   const hl = opts.hl ? parseHighlight(opts.hl) : /* @__PURE__ */ new Set();
   const outside = [...hl].find((n) => n < first || n > last);
@@ -11653,10 +11653,10 @@ function renderCode({ lang, args, text: text2, linked = false }, { baseDir = pro
   const html = `<figure class="am-codeblock"${source}>${head}<pre class="am-code${numbered ? " am-code--num" : ""}"><code${shownLang ? ` data-lang="${esc(shownLang)}"` : ""}>${lines}</code></pre></figure>`;
   return { html, file: where || null, warnings: long };
 }
-function renderDiff(text2, opts, { copyButton, long }) {
+function renderDiff(text3, opts, { copyButton, long }) {
   const diff = (() => {
     try {
-      return parseDiff(text2, opts.start ? parseRange(opts.start, "start").from : void 0);
+      return parseDiff(text3, opts.start ? parseRange(opts.start, "start").from : void 0);
     } catch (err) {
       if (err instanceof DiffError) throw new CodeError(err.message, err.line, DIFF_EXAMPLE);
       throw err;
@@ -11710,7 +11710,7 @@ function localPath2(ref, baseDir) {
   if (ref.startsWith("~/")) return resolve2(homedir(), ref.slice(2));
   return resolve2(baseDir, ref);
 }
-var startsWith = (buf, text2, at3 = 0) => buf.length >= at3 + text2.length && buf.toString("latin1", at3, at3 + text2.length) === text2;
+var startsWith = (buf, text3, at3 = 0) => buf.length >= at3 + text3.length && buf.toString("latin1", at3, at3 + text3.length) === text3;
 var SVG_START = /^\uFEFF?(?:\s|<\?xml[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^[>]*(?:\[[\s\S]*?\]\s*)?>)*<svg(?=[\s>/])/;
 var MAGIC = {
   "image/png": (buf) => startsWith(buf, "\x89PNG\r\n\n"),
@@ -11776,7 +11776,7 @@ import { isAbsolute as isAbsolute3, join as join2, relative as relative2, sep as
 var REF = /^([^\s:`]+):(\d+)(?:-(\d+))?$/;
 var FILE_LIKE = /\/|\.[A-Za-z][\w-]*$/;
 var INLINE_PARTS = new Map(Object.entries({
-  tree: { lines: (text2) => String(text2).split("\n").map((raw, i) => ({ text: raw.trim(), line: i + 1 })).filter((l3) => l3.text), parts: (t) => fields(t).slice(0, 2) },
+  tree: { lines: (text3) => String(text3).split("\n").map((raw, i) => ({ text: raw.trim(), line: i + 1 })).filter((l3) => l3.text), parts: (t) => fields(t).slice(0, 2) },
   // label and note; tree ignores a third field
   timeline: { lines: contentLines, parts: (t) => fields(t).slice(1, 3) },
   // title and note; the time is plain text
@@ -11789,7 +11789,7 @@ function inlineTexts(block2) {
   if (block2.lang === "ask") return askTexts(block2);
   const component = INLINE_PARTS.get(block2.lang);
   if (!component) return [];
-  return component.lines(block2.text).flatMap(({ text: text2, line }) => component.parts(text2).map((part) => ({ text: part, line: block2.line + line, inline: true })));
+  return component.lines(block2.text).flatMap(({ text: text3, line }) => component.parts(text3).map((part) => ({ text: part, line: block2.line + line, inline: true })));
 }
 function askTexts(block2) {
   let ask;
@@ -11810,16 +11810,16 @@ function askTexts(block2) {
 function checkRefs(blocks, { baseDir }) {
   const files = /* @__PURE__ */ new Map();
   const warnings = [];
-  for (const { text: text2, line, inline: inline2 } of blocks.flatMap(inlineTexts)) {
-    for (const span of codeSpans(text2, { inline: inline2 })) {
+  for (const { text: text3, line, inline: inline2 } of blocks.flatMap(inlineTexts)) {
+    for (const span of codeSpans(text3, { inline: inline2 })) {
       const problem = checkRef(span.text.trim(), baseDir, files);
       if (problem) warnings.push({ line: line + span.line, rule: "ref", message: problem });
     }
   }
   return warnings.sort((a, b) => a.line - b.line);
 }
-function checkRef(text2, baseDir, files) {
-  const m = text2.match(REF);
+function checkRef(text3, baseDir, files) {
+  const m = text3.match(REF);
   if (!m || !FILE_LIKE.test(m[1]) || isAbsolute3(m[1]) || /^[~\\]/.test(m[1]) || m[1].includes("\\")) return null;
   const [, path, a, b = a] = m;
   const from = Number(a);
@@ -11827,11 +11827,11 @@ function checkRef(text2, baseDir, files) {
   if (!files.has(path)) files.set(path, inspect(path, baseDir));
   const file = files.get(path);
   if (!file) return null;
-  if (from < 1) return `\`${text2}\`: lines start at 1`;
-  if (to < from) return `\`${text2}\`: the first line comes after the last; write ${path}:${to}-${from}`;
-  if (file.missing) return `\`${text2}\`: no such file in ${baseDir}`;
-  if (file.folder) return `\`${text2}\`: ${path} is a folder, not a file`;
-  if (to > file.lines) return `\`${text2}\`: the file has ${file.lines} line${file.lines === 1 ? "" : "s"}`;
+  if (from < 1) return `\`${text3}\`: lines start at 1`;
+  if (to < from) return `\`${text3}\`: the first line comes after the last; write ${path}:${to}-${from}`;
+  if (file.missing) return `\`${text3}\`: no such file in ${baseDir}`;
+  if (file.folder) return `\`${text3}\`: ${path} is a folder, not a file`;
+  if (to > file.lines) return `\`${text3}\`: the file has ${file.lines} line${file.lines === 1 ? "" : "s"}`;
   return null;
 }
 function inspect(path, baseDir) {
@@ -11851,8 +11851,8 @@ function inspect(path, baseDir) {
     if (!stat2.isFile() || stat2.size > MAX_FILE_BYTES) return null;
     const buf = readFileSync4(real);
     if (buf.includes(0)) return null;
-    const text2 = buf.toString("utf8").replace(/\r\n?/g, "\n").replace(/\n$/, "");
-    return { lines: text2 ? text2.split("\n").length : 0 };
+    const text3 = buf.toString("utf8").replace(/\r\n?/g, "\n").replace(/\n$/, "");
+    return { lines: text3 ? text3.split("\n").length : 0 };
   } catch {
     return null;
   }
@@ -11877,8 +11877,8 @@ var K2 = Uint32Array.from({ length: 64 }, (_, i) => {
   return Math.floor(Math.cbrt(n) % 1 * 2 ** 32);
 });
 var rotr = (x2, n) => x2 >>> n | x2 << 32 - n;
-function sha256Base64(text2) {
-  const data = new TextEncoder().encode(text2);
+function sha256Base64(text3) {
+  const data = new TextEncoder().encode(text3);
   const blocks = Math.ceil((data.length + 9) / 64);
   const padded = new Uint8Array(blocks * 64);
   padded.set(data);
@@ -11920,7 +11920,7 @@ function sha256Base64(text2) {
 // src/csp.js
 var LIVE_SCRIPT_BODY = `
 ${LIVE_JS}`;
-var scriptHash = (text2) => `'sha256-${sha256Base64(text2)}'`;
+var scriptHash = (text3) => `'sha256-${sha256Base64(text3)}'`;
 function cspMeta(scripts, { live = false } = {}) {
   const hashes = [...scripts, ...live ? [LIVE_SCRIPT_BODY] : []].map(scriptHash);
   const policy = [
@@ -12024,7 +12024,7 @@ function colonLabel(step, labels2) {
   return labels2.map(normalize).find((l3) => starts.some((prefix) => l3.startsWith(prefix)));
 }
 var LINES_HINT = "; with no code block, a step has no line numbers";
-var endsInNumber = (text2) => /\s\d+(?:\s*-\s*\d+)?$/.test(text2);
+var endsInNumber = (text3) => /\s\d+(?:\s*-\s*\d+)?$/.test(text3);
 function checkSteps(steps2, { link, hasDiagram, codeHtml }, report) {
   const shown2 = codeHtml === null ? null : shownLines(codeHtml);
   const taken = /* @__PURE__ */ new Map();
@@ -12072,18 +12072,18 @@ function splitDetails(blocks) {
       buffer = [];
     };
     let fence = null;
-    block2.text.split("\n").forEach((text2, k) => {
-      const mark = text2.match(INDENTED_FENCE)?.[1];
+    block2.text.split("\n").forEach((text3, k) => {
+      const mark = text3.match(INDENTED_FENCE)?.[1];
       const inside2 = fence !== null;
       if (inside2) {
-        if (mark && mark[0] === fence[0] && mark.length >= fence.length && !text2.trim().slice(mark.length)) fence = null;
+        if (mark && mark[0] === fence[0] && mark.length >= fence.length && !text3.trim().slice(mark.length)) fence = null;
       } else if (mark) {
         fence = mark;
       }
-      const heading = inside2 ? null : text2.match(DETAILS_HEADING);
+      const heading = inside2 ? null : text3.match(DETAILS_HEADING);
       if (!heading) {
         if (!buffer.length) from = block2.line + k;
-        buffer.push(text2);
+        buffer.push(text3);
         return;
       }
       flush();
@@ -12145,8 +12145,8 @@ function parseExplorer({ intro, panels }, problem) {
         details.set(step.item, section.blocks);
       }
     }
-    const text2 = own.filter((b) => b !== flow && b !== stepsFence && !moreFlows.includes(b) && !moreSteps.includes(b));
-    return { id: panel.id, title: panel.title, line: panel.line, attrs: panel.attrs, text: text2, flow: flow ?? null, steps: steps2, stepsFence: stepsFence ?? null, details, sections, extra: [...moreFlows, ...moreSteps], drills: /* @__PURE__ */ new Map(), parent: null };
+    const text3 = own.filter((b) => b !== flow && b !== stepsFence && !moreFlows.includes(b) && !moreSteps.includes(b));
+    return { id: panel.id, title: panel.title, line: panel.line, attrs: panel.attrs, text: text3, flow: flow ?? null, steps: steps2, stepsFence: stepsFence ?? null, details, sections, extra: [...moreFlows, ...moreSteps], drills: /* @__PURE__ */ new Map(), parent: null };
   });
   linkLevels(levels);
   return { intro, levels };
@@ -12196,8 +12196,8 @@ function groupOf(model, item) {
 }
 function renderLevel(level, ctx, host, problem) {
   const { renderBlocks: renderBlocks2, renderBlock: renderBlock2, RenderError: RenderError2 } = host;
-  const text2 = level.text.length ? `<div class="am-level-text">${renderBlocks2(level.text, ctx)}</div>` : "";
-  const plain = (withFlow = true) => [text2, renderBlocks2([...level.sections.flatMap((s) => s.blocks), ...level.extra, ...withFlow && level.flow ? [level.flow] : []], ctx)].filter(Boolean).join("\n");
+  const text3 = level.text.length ? `<div class="am-level-text">${renderBlocks2(level.text, ctx)}</div>` : "";
+  const plain = (withFlow = true) => [text3, renderBlocks2([...level.sections.flatMap((s) => s.blocks), ...level.extra, ...withFlow && level.flow ? [level.flow] : []], ctx)].filter(Boolean).join("\n");
   if (!level.flow || !level.stepsFence || !level.steps.length) return plain();
   ctx.stats.components.steps = (ctx.stats.components.steps ?? 0) + 1;
   const link = makeLink(level.steps, ctx.ui, { explorer: { drills: level.drills } });
@@ -12220,7 +12220,7 @@ function renderLevel(level, ctx, host, problem) {
     };
   });
   const pair = `<div class="am-steps-diagram">${groupSvg(diagram)}</div>${explainList(level.steps, ctx.ui, entries)}`;
-  return [text2, stepsBlock(pair, level.steps, ctx.ui, "explain")].filter(Boolean).join("\n");
+  return [text3, stepsBlock(pair, level.steps, ctx.ui, "explain")].filter(Boolean).join("\n");
 }
 var EXPLORER_HELP = `explorer \u2014 render a draft as an interactive architecture viewer (template: explorer)
 
@@ -12402,16 +12402,16 @@ function embedImages(block2, html, ctx) {
   }
 }
 function renderFence(block2, ctx) {
-  const { lang, args, text: text2, line } = block2;
+  const { lang, args, text: text3, line } = block2;
   if (RAW_LANGS.has(lang)) {
     if (lang === "html" || lang === "svg") {
       const style = lang === "html" ? "|<style\\b[^>]*>[\\s\\S]*?(?:<\\/style\\s*>|$)" : "";
-      for (const match of text2.matchAll(new RegExp(`<!--[\\s\\S]*?(?:-->|$)|<textarea\\b[^>]*>[\\s\\S]*?(?:<\\/textarea\\s*>|$)${style}|<script\\b`, "gi"))) {
+      for (const match of text3.matchAll(new RegExp(`<!--[\\s\\S]*?(?:-->|$)|<textarea\\b[^>]*>[\\s\\S]*?(?:<\\/textarea\\s*>|$)${style}|<script\\b`, "gi"))) {
         if (match[0].toLowerCase() !== "<script") continue;
-        ctx.stats.htmlWarnings?.push({ line: line + 1 + text2.slice(0, match.index).split("\n").length - 1, message: "this script will not run: the page allows only am's own scripts" });
+        ctx.stats.htmlWarnings?.push({ line: line + 1 + text3.slice(0, match.index).split("\n").length - 1, message: "this script will not run: the page allows only am's own scripts" });
       }
     }
-    return text2;
+    return text3;
   }
   const comp = COMPONENTS.get(lang);
   if (!comp) return codeBlock(block2, ctx);
@@ -12419,7 +12419,7 @@ function renderFence(block2, ctx) {
   ctx.stats.components[lang] = (ctx.stats.components[lang] ?? 0) + 1;
   try {
     const warn = ({ line: at3 = 0, message }) => ctx.stats.componentWarnings?.push({ line: line + at3, component: lang, message });
-    const html = comp.render(text2, {
+    const html = comp.render(text3, {
       args,
       uid: () => `am${++ctx.seq}`,
       ui: ctx.ui,
@@ -12476,7 +12476,7 @@ function updateNotice(ui, update2, labelKey) {
 ` : "";
   const plain = t.button.replace("{version}", update2.latest);
   const fill3 = (s) => esc(s).replace("{version}", `<bdi>${esc(update2.latest)}</bdi>`).replace("{current}", `<bdi>${esc(update2.current)}</bdi>`);
-  const row = (text2, code) => `<div class="am-update-row">${code ? `<code dir="ltr">${esc(text2)}</code>` : `<span>${esc(text2)}</span>`}<button class="am-btn" type="button" data-am="copy-text" data-text="${esc(text2)}" data-done="${esc(ui.done)}">${esc(ui.copyCode)}</button></div>`;
+  const row = (text3, code) => `<div class="am-update-row">${code ? `<code dir="ltr">${esc(text3)}</code>` : `<span>${esc(text3)}</span>`}<button class="am-btn" type="button" data-am="copy-text" data-text="${esc(text3)}" data-done="${esc(ui.done)}">${esc(ui.copyCode)}</button></div>`;
   return {
     button: `<button class="am-btn am-btn--update" type="button" data-am="update" popovertarget="am-update" aria-label="${esc(plain)}" hidden>\u25CF <span class="am-update-text">${fill3(t.button)}</span></button>
 `,
@@ -12495,7 +12495,7 @@ ${row(t.agentText, false)}
 function exportMenu(ui) {
   const t = ui.export;
   const item = (kind2, label) => `<button class="am-export-item" type="button" role="menuitem" data-export="${kind2}" aria-describedby="am-export-${kind2}-note"><span>${esc(label)}</span><small class="am-export-note" id="am-export-${kind2}-note" aria-hidden="true"></small></button>`;
-  const labels2 = [["working", t.working], ["copied", t.copied], ["saved", t.saved], ["failed", t.failed], ["unavailable-browser", t.unavailableBrowser], ["unavailable-clipboard", t.unavailableClipboard], ["unavailable-policy", t.unavailablePolicy], ["unverified-effect", t.unverifiedEffect]].map(([key, text2]) => `data-${key}="${esc(text2)}"`).join(" ");
+  const labels2 = [["working", t.working], ["copied", t.copied], ["saved", t.saved], ["failed", t.failed], ["unavailable-browser", t.unavailableBrowser], ["unavailable-clipboard", t.unavailableClipboard], ["unavailable-policy", t.unavailablePolicy], ["unverified-effect", t.unverifiedEffect]].map(([key, text3]) => `data-${key}="${esc(text3)}"`).join(" ");
   return {
     button: `<button class="am-btn am-btn--export" type="button" data-am="export" popovertarget="am-export" aria-haspopup="menu" aria-expanded="false" aria-controls="am-export" hidden>${esc(t.button)}</button>`,
     menu: `<div class="am-export" id="am-export" popover role="menu" aria-label="${esc(t.button)}" ${labels2}>
@@ -12537,7 +12537,7 @@ function lightboxShell(ui, hasDiagrams) {
 var CLOSE_AFTER_SECONDS = 3;
 function scaleButtons(ui) {
   const range = `data-min="${SCALE.min}" data-max="${SCALE.max}" data-step="${SCALE.step}"`;
-  const button = (action, label, text2) => `<button class="am-btn" type="button" data-am="${action}" ${range} aria-label="${esc(label)}" title="${esc(label)}" hidden>${text2}</button>`;
+  const button = (action, label, text3) => `<button class="am-btn" type="button" data-am="${action}" ${range} aria-label="${esc(label)}" title="${esc(label)}" hidden>${text3}</button>`;
   return `${button("scale-down", ui.scale.down, "A\u2212")}${button("scale-up", ui.scale.up, "A+")}`;
 }
 function shell({ meta, language, body, source, embedded, update: update2, closeAfter, commentsOpen, colophon: colophon2, scale, resize }) {
@@ -12545,7 +12545,7 @@ function shell({ meta, language, body, source, embedded, update: update2, closeA
   const widthLabels = ui.width;
   const notice = updateNotice(ui, update2, labelKey);
   const exporter = exportMenu(ui);
-  const pick = (name2, label, values, current) => `<label class="am-pick">${esc(label)}<select data-am="${name2}">${values.map(([value, text2]) => `<option value="${esc(value)}"${value === current ? " selected" : ""}>${esc(text2)}</option>`).join("")}</select></label>`;
+  const pick = (name2, label, values, current) => `<label class="am-pick">${esc(label)}<select data-am="${name2}">${values.map(([value, text3]) => `<option value="${esc(value)}"${value === current ? " selected" : ""}>${esc(text3)}</option>`).join("")}</select></label>`;
   const root = { lang: language.htmlLang, dir: language.dir, theme: meta.theme, mode: meta.mode, style: meta.style, scale, resize };
   const widthMain = /<main class="am-(?:doc|sheet)(?=["\s])[^>]*>/;
   const resizable = resize && widthMain.test(body);
@@ -12597,7 +12597,7 @@ ${lightboxShell(ui, body.includes('class="am-diagram'))}${sourceTag(source)}
 import { join as join7 } from "node:path";
 
 // src/config.js
-import { readFileSync as readFileSync5, writeFileSync, rmSync, existsSync as existsSync3 } from "node:fs";
+import { readFileSync as readFileSync5, writeFileSync, rmSync, existsSync as existsSync3, chmodSync as chmodSync2 } from "node:fs";
 import { join as join4, dirname, isAbsolute as isAbsolute4, resolve as resolve3 } from "node:path";
 import { homedir as homedir3 } from "node:os";
 
@@ -12660,6 +12660,9 @@ var CONFIG_KEYS = Object.freeze({
   comments_open: { type: "bool", default: false, label: "Open the comment box of every panel on a new page, even when it is empty" },
   colophon: { type: "bool", default: true, label: 'Show the "Generated by Answer me with HTML" line above the page title' },
   pages_dir: { type: "path", default: "", label: "Folder for generated pages (empty: pages/ in the data directory; a relative path is inside the data directory)" },
+  publish: { type: "bool", default: true, label: "Publish rendered pages to the remote service when publish_url is set" },
+  publish_url: { type: "url", default: "", label: "Remote publishing service origin (empty: do not publish)" },
+  publish_token: { type: "secret", default: "", label: "Remote publishing service publish token (AM_PUBLISH_TOKEN overrides it)" },
   voice: { type: "enum", choices: VOICES, default: "auto", label: "Video narration voice-over (auto: ElevenLabs if ELEVENLABS_API_KEY is set, otherwise system TTS; local: the local service at AM_TTS_URL; cmd: the command-line TTS in AM_TTS_CMD)" }
 });
 var TRUE = /* @__PURE__ */ new Set(["on", "true", "yes", "1", "\u5F00", "\u5F00\u542F", "\u6253\u5F00"]);
@@ -12670,9 +12673,9 @@ function amHome(env = process.env) {
 function pagesDir(env = process.env, config = {}) {
   const values = config && typeof config === "object" && config.values ? config.values : config;
   const raw = typeof values === "string" ? values : values?.pages_dir ?? "";
-  const text2 = String(raw).trim();
-  if (!text2) return join4(amHome(env), "pages");
-  const expanded = text2.replace(/^~(?=$|[\\/])/, () => homedir3());
+  const text3 = String(raw).trim();
+  if (!text3) return join4(amHome(env), "pages");
+  const expanded = text3.replace(/^~(?=$|[\\/])/, () => homedir3());
   return isAbsolute4(expanded) ? resolve3(expanded) : resolve3(amHome(env), expanded);
 }
 function configPath(env = process.env) {
@@ -12704,6 +12707,26 @@ function coerce2(key, raw, themes2) {
     const v2 = String(raw).trim();
     if (!v2) return spec.default;
     if (v2.includes("\0")) throw new ConfigError(`${key} must be a folder path`);
+    return v2;
+  }
+  if (spec.type === "url") {
+    const v2 = String(raw).trim();
+    if (!v2) return spec.default;
+    let url;
+    try {
+      url = new URL(v2);
+    } catch {
+      throw new ConfigError(`${key} must be an http:// or https:// origin`);
+    }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+      throw new ConfigError(`${key} must be an http:// or https:// origin without a path, credentials, query or fragment`);
+    }
+    return url.origin;
+  }
+  if (spec.type === "secret") {
+    const v2 = String(raw).trim();
+    if (!v2) return spec.default;
+    if (v2.includes("\0")) throw new ConfigError(`${key} must not contain NUL bytes`);
     return v2;
   }
   const v = String(raw).trim();
@@ -12743,7 +12766,11 @@ function writeStored(stored, env) {
   }
   ensureHome(dirname(file));
   writeFileSync(file, `${JSON.stringify(stored, null, 2)}
-`);
+`, { mode: 384 });
+  try {
+    chmodSync2(file, 384);
+  } catch {
+  }
 }
 function setConfig(key, raw, env = process.env, themes2 = loadThemes(amHome(env))) {
   const value = coerce2(key, raw, themes2);
@@ -12875,15 +12902,15 @@ function entryFrom(raw) {
 }
 async function fetchIndex(env = process.env, net = {}) {
   const url = catalogUrl(env);
-  let text2;
+  let text3;
   try {
-    text2 = (await download(url, CATALOG.maxIndexBytes, net)).toString("utf8");
+    text3 = (await download(url, CATALOG.maxIndexBytes, net)).toString("utf8");
   } catch (e) {
     throw new CatalogError(`Cannot read the theme catalog at ${url}: ${e.message}`);
   }
   let data;
   try {
-    data = JSON.parse(text2);
+    data = JSON.parse(text3);
   } catch {
     throw new CatalogError(`The theme catalog at ${url} is not valid JSON`);
   }
@@ -12988,7 +13015,7 @@ async function cmdThemeMarket(action, target, opts, ctx) {
   if (action === "update") return update(target, ctx, net);
   return removeTheme(target, ctx);
 }
-var usage = (fail, text2) => (fail(`\u2717 Usage: ${text2}`), 2);
+var usage = (fail, text3) => (fail(`\u2717 Usage: ${text3}`), 2);
 var names = (index) => index.themes.map((t) => t.name).join(" | ") || "(none)";
 async function add(name2, opts, { print, fail, env }, net) {
   if (!name2) return usage(fail, "am theme add <name> [--use] [--force]");
@@ -13234,10 +13261,10 @@ function beat(raw, line) {
   const focus = [...raw.matchAll(FOCUS)].map((m) => m[1].trim());
   return { raw, text: normalizeNarrationText(raw), focus: focus[0] ?? null, line };
 }
-function estimateSeconds(text2) {
+function estimateSeconds(text3) {
   let cjk = 0;
   let rest = "";
-  for (const ch of text2) {
+  for (const ch of text3) {
     if (isCJK(ch)) cjk++;
     rest += isCJK(ch) ? " " : ch;
   }
@@ -13349,7 +13376,7 @@ function elevenLabs(env) {
     voice: "elevenlabs",
     id: `elevenlabs:${voice}:${model}`,
     concurrency: 2,
-    async synth(text2) {
+    async synth(text3) {
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=pcm_${SAMPLE_RATE}`;
       let res;
       try {
@@ -13358,7 +13385,7 @@ function elevenLabs(env) {
           // No language_code: the API ignores it for the models that do not support it (multilingual_v2 is documented as
           // not supporting it) and every model reads the language from the text, so one voice reads every line.
           headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "content-type": "application/json" },
-          body: JSON.stringify({ text: text2, model_id: model }),
+          body: JSON.stringify({ text: text3, model_id: model }),
           signal: AbortSignal.timeout(ELEVEN_TIMEOUT_MS)
         });
       } catch (e) {
@@ -13390,7 +13417,7 @@ function localSpeech(env) {
   if (env.AM_TTS_VOICE) body.voice = env.AM_TTS_VOICE;
   const speed = typeof body.speed === "number" && body.speed > 0 ? body.speed : 1;
   const headers = { "content-type": "application/json", ...env.AM_TTS_API_KEY ? { authorization: `Bearer ${env.AM_TTS_API_KEY}` } : {} };
-  const request = async (text2) => {
+  const request = async (text3) => {
     const signal = AbortSignal.timeout(LOCAL_TIMEOUT_MS);
     const why = (e) => signal.aborted ? `not finished within ${LOCAL_TIMEOUT_MS / 1e3} seconds` : e.message;
     let res;
@@ -13398,7 +13425,7 @@ function localSpeech(env) {
       res = await fetch(url, {
         method: "POST",
         headers,
-        body: JSON.stringify({ ...body, input: text2 }),
+        body: JSON.stringify({ ...body, input: text3 }),
         signal
       });
     } catch (e) {
@@ -13422,11 +13449,11 @@ function localSpeech(env) {
     voice: "local",
     id: `local:${url}:${attempts}:${stableJson(body)}`,
     concurrency: 1,
-    async synth(text2) {
-      const expected = estimateSeconds(text2) / speed;
+    async synth(text3) {
+      const expected = estimateSeconds(text3) / speed;
       let best = null;
       for (let i = 0; i < attempts; i++) {
-        const samples = trimSilence(await request(text2));
+        const samples = trimSilence(await request(text3));
         if (!samples.some((x2) => Math.abs(x2) >= SILENCE)) continue;
         const ratio = samples.length / SAMPLE_RATE / expected;
         if (!best || Math.abs(Math.log(ratio)) < Math.abs(Math.log(best.ratio))) best = { samples, ratio };
@@ -13450,21 +13477,21 @@ function commandVoice(env, { which, timeoutMs }) {
     id: `cmd:${template}`,
     concurrency: 2,
     usesLanguage,
-    synth: (text2, { language } = {}) => withTemp(async (out) => {
+    synth: (text3, { language } = {}) => withTemp(async (out) => {
       const textFile2 = `${out}.txt`;
-      writeFileSync4(textFile2, text2);
-      const [program, ...args] = commandArgs(template, { text: text2, text_file: textFile2, out, lang: language ?? "" });
-      await runCommandTts(program, args, text2, timeoutMs);
+      writeFileSync4(textFile2, text3);
+      const [program, ...args] = commandArgs(template, { text: text3, text_file: textFile2, out, lang: language ?? "" });
+      await runCommandTts(program, args, text3, timeoutMs);
       let buf;
       try {
         buf = readFileSync8(out);
       } catch {
         buf = Buffer.alloc(0);
       }
-      if (!buf.length) throw new TtsError(`AM_TTS_CMD finished but wrote no audio to {out} for the line "${text2}"`);
+      if (!buf.length) throw new TtsError(`AM_TTS_CMD finished but wrote no audio to {out} for the line "${text3}"`);
       const samples = trimSilence(await mappedSamples(buf, out, "the audio AM_TTS_CMD wrote", { which, runCommand: run }));
       if (!samples.some((x2) => Math.abs(x2) >= SILENCE)) {
-        throw new TtsError(`AM_TTS_CMD wrote only silence for the line "${text2}" (macOS say does this inside a sandbox)`);
+        throw new TtsError(`AM_TTS_CMD wrote only silence for the line "${text3}" (macOS say does this inside a sandbox)`);
       }
       return samples;
     })
@@ -13490,7 +13517,7 @@ function commandArgs(template, values) {
   if (word !== null) words3.push(word);
   return words3.map((w) => w.replace(/\{(text|text_file|out|lang)\}/g, (_, key) => values[key] ?? `{${key}}`));
 }
-function runCommandTts(program, args, text2, timeoutMs) {
+function runCommandTts(program, args, text3, timeoutMs) {
   return new Promise((resolve9, reject) => {
     const p = spawn(program, args, { stdio: ["pipe", "ignore", "pipe"], windowsHide: true });
     let err = "";
@@ -13513,7 +13540,7 @@ function runCommandTts(program, args, text2, timeoutMs) {
     });
     p.stdin.on("error", () => {
     });
-    p.stdin.end(text2);
+    p.stdin.end(text3);
     p.on("error", (e) => settle3(new TtsError(e.code === "ENOENT" ? `AM_TTS_CMD runs "${program}", which is not installed or not on PATH; install it or fix AM_TTS_CMD` : `Cannot run "${program}" from AM_TTS_CMD: ${e.message}`)));
     p.on("close", (code) => settle3(code === 0 ? null : new TtsError(`AM_TTS_CMD exited with code ${code}: ${err.trim().split(/\s*\n\s*/).slice(-3).join(" | ").slice(-300)}`)));
   });
@@ -13528,46 +13555,46 @@ function audioMapProvider(mapPath, { which = hasCommand, runCommand = run } = {}
   } catch (e) {
     throw new TtsError(`Cannot read audio map ${mapFile}: ${e.message}`);
   }
-  let json;
+  let json2;
   try {
     const duplicate = duplicateRawKey(source);
     if (duplicate !== void 0) throw new TtsError(`Audio map ${mapFile} has duplicate narration key "${duplicate}"`);
-    json = JSON.parse(source);
+    json2 = JSON.parse(source);
   } catch (e) {
     if (e instanceof TtsError) throw e;
     throw new TtsError(`Cannot parse audio map ${mapFile}: ${e.message}`);
   }
-  if (!json || typeof json !== "object" || Array.isArray(json)) throw new TtsError(`Audio map ${mapFile} must be a JSON object of narration lines to audio files`);
+  if (!json2 || typeof json2 !== "object" || Array.isArray(json2)) throw new TtsError(`Audio map ${mapFile} must be a JSON object of narration lines to audio files`);
   const entries = /* @__PURE__ */ new Map();
-  for (const [key, value] of Object.entries(json)) {
-    const text2 = normalizeNarration(key);
-    if (!text2) throw new TtsError(`Audio map ${mapFile} has an empty narration key`);
-    if (entries.has(text2)) throw new TtsError(`Audio map ${mapFile} has more than one entry for narration line "${text2}"`);
-    if (typeof value !== "string" || !value.trim()) throw new TtsError(`Audio map entry for narration line "${text2}" must name an audio file`);
+  for (const [key, value] of Object.entries(json2)) {
+    const text3 = normalizeNarration(key);
+    if (!text3) throw new TtsError(`Audio map ${mapFile} has an empty narration key`);
+    if (entries.has(text3)) throw new TtsError(`Audio map ${mapFile} has more than one entry for narration line "${text3}"`);
+    if (typeof value !== "string" || !value.trim()) throw new TtsError(`Audio map entry for narration line "${text3}" must name an audio file`);
     const audioFile = resolve4(dirname2(mapFile), value);
     let stat2;
     let audio;
     try {
       stat2 = statSync5(audioFile);
-      if (!stat2.isFile()) throw new TtsError(`Audio file for narration line "${text2}" is not a file: ${audioFile}`);
+      if (!stat2.isFile()) throw new TtsError(`Audio file for narration line "${text3}" is not a file: ${audioFile}`);
       audio = readFileSync8(audioFile);
     } catch (e) {
       if (e instanceof TtsError) throw e;
-      throw new TtsError(`Cannot read audio file for narration line "${text2}": ${audioFile}: ${e.message}`);
+      throw new TtsError(`Cannot read audio file for narration line "${text3}": ${audioFile}: ${e.message}`);
     }
-    entries.set(text2, { file: audioFile, size: stat2.size, mtimeMs: stat2.mtimeMs, sha256: createHash2("sha256").update(audio).digest("hex") });
+    entries.set(text3, { file: audioFile, size: stat2.size, mtimeMs: stat2.mtimeMs, sha256: createHash2("sha256").update(audio).digest("hex") });
   }
   const signature = {
     map: { file: mapFile, size: mapStat.size, mtimeMs: mapStat.mtimeMs },
-    audio: [...entries].map(([text2, entry]) => ({ text: text2, ...entry }))
+    audio: [...entries].map(([text3, entry]) => ({ text: text3, ...entry }))
   };
   return {
     name: "audio-map",
     voice: "audio-map",
     id: `audio-map:${stableJson(signature)}`,
     concurrency: 1,
-    async synth(text2) {
-      const key = normalizeNarrationText(text2);
+    async synth(text3) {
+      const key = normalizeNarrationText(text3);
       const entry = entries.get(key);
       if (!entry) throw new TtsError(`No audio map entry for narration line "${key}"`);
       let buf;
@@ -13652,8 +13679,8 @@ function systemVoice(platform, which) {
       // by a voice for another language.
       voiceFor: (language) => macVoiceFor(voices, language),
       // A caller that does not say which language a line is in (languageOf is optional) gets the system default voice.
-      synth: (text2, { voice } = {}) => withTemp(async (file) => {
-        await run("say", [...voice ? ["-v", voice] : [], "-o", file, "--file-format=WAVE", `--data-format=LEI16@${SAMPLE_RATE}`, "-f", textFile(file, text2)]);
+      synth: (text3, { voice } = {}) => withTemp(async (file) => {
+        await run("say", [...voice ? ["-v", voice] : [], "-o", file, "--file-format=WAVE", `--data-format=LEI16@${SAMPLE_RATE}`, "-f", textFile(file, text3)]);
         return readWav(readFileSync8(file));
       })
     };
@@ -13668,8 +13695,8 @@ function systemVoice(platform, which) {
       usesLanguage: true,
       voiceFor: (language) => espeakVoiceFor(voices, language),
       // A caller that does not say which language a line is in gets the English voice, which every espeak-ng build has.
-      synth: (text2, { voice } = {}) => withTemp(async (file) => {
-        await run("espeak-ng", ["-v", voice ?? "en-us", "-w", file, "-f", textFile(file, text2)]);
+      synth: (text3, { voice } = {}) => withTemp(async (file) => {
+        await run("espeak-ng", ["-v", voice ?? "en-us", "-w", file, "-f", textFile(file, text3)]);
         return readWav(readFileSync8(file));
       })
     };
@@ -13735,9 +13762,9 @@ function run(cmd, args) {
     p.on("close", (code) => code === 0 ? resolve9() : reject(new TtsError(`${cmd} failed (${code}): ${err.slice(0, 200)}`)));
   });
 }
-function textFile(wavFile, text2) {
+function textFile(wavFile, text3) {
   const p = `${wavFile}.txt`;
-  writeFileSync4(p, text2);
+  writeFileSync4(p, text3);
   return p;
 }
 async function withTemp(fn3) {
@@ -13902,7 +13929,7 @@ async function renderVideo(source, { provider = null, cacheDir, defaults: defaul
   const warnings = meta.style === "off" ? [] : lintDoc(video.doc, language).filter((w) => w.rule !== "paragraph-length");
   if (meta.style === "strict" && warnings.length) throw new LintError(warnings);
   const beats = allBeats(video);
-  const languageOf = (text2) => language.declared ? language.tag : detectLang(text2);
+  const languageOf = (text3) => language.declared ? language.tag : detectLang(text3);
   const { clips, durations, captionsOnly } = await voiceBeats(beats, provider, cacheDir, onProgress, languageOf);
   const timeline = buildTimeline(video, durations);
   const flat = [...timeline.title.beats, ...timeline.scenes.flatMap((s) => s.beats)];
@@ -13991,7 +14018,7 @@ var PLAYER_SCRIPT = `
 ${VIDEO_JS}`;
 function shell2({ meta, language, scenesHtml, data, wav: wav2, voice, source, embedded }) {
   const ui = language.videoUi;
-  const json = JSON.stringify(data).replace(/</g, "\\u003c");
+  const json2 = JSON.stringify(data).replace(/</g, "\\u003c");
   return `<!doctype html>
 ${rootTag({ lang: language.htmlLang, dir: language.dir, theme: meta.theme, mode: embedded.find((t) => t.name === meta.theme).mode ?? (meta.mode === "dark" ? "dark" : "light"), style: meta.style, voice, video: true })}
 <head>
@@ -14025,7 +14052,7 @@ ${scenesHtml}
 <span class="amv-brand">Answer me with HTML ${VERSION} \xB7 ${esc(timestamp())}</span>
 </div>
 <nav class="amv-chapters" aria-label="${esc(ui.chapters)}"></nav>
-<script type="application/json" id="amv-data">${json}</script>
+<script type="application/json" id="amv-data">${json2}</script>
 ${wav2 ? audioTag(wav2) : ""}
 ${sourceTag(source)}
 <script>${MUX_SCRIPT}</script>
@@ -14861,13 +14888,13 @@ function findPanel(doc2, query) {
   return matches[0];
 }
 function asSinglePanelMarkdown(replacement) {
-  const text2 = String(replacement).replace(/\r\n?/g, "\n");
-  if (!text2.trim()) throw new PatchError("The new panel draft is empty");
-  const looksLikeHeading = /^\s*##\s+/.test(text2);
-  const doc2 = parseDoc(looksLikeHeading ? text2 : `## _
-${text2}`);
+  const text3 = String(replacement).replace(/\r\n?/g, "\n");
+  if (!text3.trim()) throw new PatchError("The new panel draft is empty");
+  const looksLikeHeading = /^\s*##\s+/.test(text3);
+  const doc2 = parseDoc(looksLikeHeading ? text3 : `## _
+${text3}`);
   if (doc2.panels.length !== 1) throw new PatchError("The new panel draft must contain exactly one ## panel");
-  return { text: text2, looksLikeHeading };
+  return { text: text3, looksLikeHeading };
 }
 function replacePanel(source, query, replacement) {
   const doc2 = parseDoc(source);
@@ -14876,9 +14903,9 @@ function replacePanel(source, query, replacement) {
   const lines = String(source).replace(/\r\n?/g, "\n").split("\n");
   const start = panel.line - 1;
   const end = doc2.panels[idx + 1] ? doc2.panels[idx + 1].line - 1 : lines.length;
-  const { text: text2, looksLikeHeading } = asSinglePanelMarkdown(replacement);
-  const section = looksLikeHeading ? text2 : `${lines[start]}
-${text2.replace(/^\n+/, "")}`;
+  const { text: text3, looksLikeHeading } = asSinglePanelMarkdown(replacement);
+  const section = looksLikeHeading ? text3 : `${lines[start]}
+${text3.replace(/^\n+/, "")}`;
   const newLines = section.replace(/\n$/, "").split("\n");
   return [...lines.slice(0, start), ...newLines, ...lines.slice(end)].join("\n");
 }
@@ -15456,6 +15483,372 @@ async function runServe({ home, port, lan = false, publicUrl, secretFile, tailsc
   });
 }
 
+// src/remote-server.js
+import { createServer as createServer2 } from "node:http";
+import { randomBytes as randomBytes2, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync4, readFileSync as readFileSync11, rmSync as rmSync7, writeFileSync as writeFileSync8, renameSync as renameSync6, existsSync as existsSync8 } from "node:fs";
+import { join as join14 } from "node:path";
+var REMOTE_DEFAULT_PORT = 8780;
+var MAX_REMOTE_PAGE_BYTES = 32 * 1024 * 1024;
+var MAX_AUTH_BYTES = 4096;
+var ID_LENGTH = 22;
+var ID_RE = new RegExp(`^[A-Za-z0-9_-]{${ID_LENGTH}}$`);
+var COOKIE = "am_remote";
+var RemoteError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "RemoteError";
+  }
+};
+var SECURITY_HEADERS = Object.freeze({
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Cache-Control": "no-store",
+  "Cross-Origin-Resource-Policy": "same-origin"
+});
+var PAGE_HEADERS = Object.freeze({
+  ...SECURITY_HEADERS,
+  "Content-Security-Policy": `frame-ancestors 'none'; ${SANDBOX}`
+});
+var ADMIN_HEADERS = Object.freeze({
+  ...SECURITY_HEADERS,
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+});
+function tokenMatches2(given, expected) {
+  const a = Buffer.from(String(given ?? ""));
+  const b = Buffer.from(String(expected ?? ""));
+  return a.length > 0 && a.length === b.length && timingSafeEqual2(a, b);
+}
+var nowIso = () => (/* @__PURE__ */ new Date()).toISOString();
+var pageFile = (dir, id) => join14(dir, `${id}.html`);
+var metaFile = (dir, id) => join14(dir, `${id}.json`);
+function writeAtomic2(file, text3, mode = 384) {
+  const tmp = `${file}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`;
+  try {
+    writeFileSync8(tmp, text3, { mode, flag: "wx" });
+    renameSync6(tmp, file);
+  } finally {
+    rmSync7(tmp, { force: true });
+  }
+}
+function cleanText(value, fallback, max) {
+  const text3 = String(value ?? "").replace(/[\0-\x1f\x7f]+/g, " ").trim();
+  return (text3 || fallback).slice(0, max);
+}
+function validKind(kind2) {
+  return kind2 === "video" ? "video" : "page";
+}
+function validName(name2) {
+  return typeof name2 === "string" && name2.length > 0 && name2.length <= 160 && !/[/\\\0]/.test(name2);
+}
+var RemoteStore = class {
+  constructor(dataDir) {
+    this.dataDir = dataDir;
+    this.dir = join14(dataDir, "pages");
+    mkdirSync6(this.dir, { recursive: true, mode: 448 });
+  }
+  list() {
+    const items = [];
+    for (const file of readdirSync4(this.dir)) {
+      if (!file.endsWith(".json")) continue;
+      try {
+        const meta = JSON.parse(readFileSync11(join14(this.dir, file), "utf8"));
+        if (ID_RE.test(meta?.id) && existsSync8(pageFile(this.dir, meta.id))) items.push(meta);
+      } catch {
+      }
+    }
+    return items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }
+  read(id) {
+    if (!ID_RE.test(id)) return null;
+    try {
+      return { html: readFileSync11(pageFile(this.dir, id), "utf8"), meta: this.meta(id) };
+    } catch {
+      return null;
+    }
+  }
+  meta(id) {
+    if (!ID_RE.test(id)) return null;
+    try {
+      const meta = JSON.parse(readFileSync11(metaFile(this.dir, id), "utf8"));
+      return meta?.id === id ? meta : null;
+    } catch {
+      return null;
+    }
+  }
+  save({ name: name2, title, kind: kind2, file, html }) {
+    if (!validName(name2)) throw new RemoteError("name must be one path-free page name of at most 160 characters");
+    if (typeof html !== "string" || !html.includes("<html")) throw new RemoteError("html must be a complete HTML document");
+    if (Buffer.byteLength(html) > MAX_REMOTE_PAGE_BYTES) throw new RemoteError(`html is larger than ${MAX_REMOTE_PAGE_BYTES} bytes`);
+    const previous = this.list().find((item) => item.name === name2);
+    const id = previous?.id ?? randomBytes2(16).toString("base64url");
+    const meta = {
+      id,
+      name: name2,
+      title: cleanText(title, name2, 240),
+      kind: validKind(kind2),
+      file: cleanText(file, `${name2}.html`, 240),
+      size: Buffer.byteLength(html),
+      createdAt: previous?.createdAt ?? nowIso(),
+      updatedAt: nowIso()
+    };
+    writeAtomic2(pageFile(this.dir, id), html);
+    writeAtomic2(metaFile(this.dir, id), `${JSON.stringify(meta, null, 2)}
+`);
+    return meta;
+  }
+  remove(id) {
+    if (!ID_RE.test(id)) return false;
+    const existed = existsSync8(pageFile(this.dir, id)) || existsSync8(metaFile(this.dir, id));
+    rmSync7(pageFile(this.dir, id), { force: true });
+    rmSync7(metaFile(this.dir, id), { force: true });
+    return existed;
+  }
+};
+function parseCookies(header = "") {
+  return Object.fromEntries(header.split(";").map((part) => {
+    const i = part.indexOf("=");
+    return i === -1 ? null : [part.slice(0, i).trim(), decodeURIComponent(part.slice(i + 1).trim())];
+  }).filter(Boolean));
+}
+var bearerToken = (req) => String(req.headers.authorization ?? "").match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
+var cookieToken = (req) => parseCookies(req.headers.cookie)[COOKIE] ?? "";
+var adminBearer = (req, token) => tokenMatches2(bearerToken(req), token);
+var publishBearer = (req, adminToken, publishToken) => tokenMatches2(bearerToken(req), publishToken) || tokenMatches2(bearerToken(req), adminToken);
+var adminCookie = (req, token) => tokenMatches2(cookieToken(req), token);
+function reply2(res, status, type, body = "", headers = SECURITY_HEADERS, method = "GET") {
+  res.writeHead(status, { ...headers, "Content-Type": type, "Content-Length": Buffer.byteLength(body) });
+  res.end(method === "HEAD" ? void 0 : body);
+}
+var json = (res, status, value, method) => reply2(res, status, "application/json; charset=utf-8", `${JSON.stringify(value)}
+`, SECURITY_HEADERS, method);
+var text2 = (res, status, body, method) => reply2(res, status, "text/plain; charset=utf-8", body, SECURITY_HEADERS, method);
+var htmlReply = (res, status, body, method) => reply2(res, status, "text/html; charset=utf-8", body, ADMIN_HEADERS, method);
+var notFound2 = (res, method) => text2(res, 404, "Not found\n", method);
+async function readBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) {
+      const error = new Error("Request body too large");
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+function redirect(res, location) {
+  res.writeHead(303, { ...ADMIN_HEADERS, Location: location, "Content-Length": 0 });
+  res.end();
+}
+function pageUrl(req, id) {
+  return `/p/${id}`;
+}
+function loginPage(error = "") {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Answer me with HTML remote</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f1e8;color:#1f2937;font-family:system-ui,sans-serif}main{width:min(92vw,420px);background:white;border:1px solid #d6d3d1;border-radius:12px;padding:28px;box-shadow:0 10px 30px #0001}h1{font-size:1.3rem;margin:0 0 .5rem}p{color:#57534e}input,button{box-sizing:border-box;width:100%;padding:.7rem;margin:.3rem 0;border-radius:8px;border:1px solid #a8a29e}button{background:#1f2937;color:white;border-color:#1f2937;cursor:pointer}.error{color:#b91c1c}</style></head><body><main><h1>Answer me with HTML remote</h1><p>Sign in with the admin token to manage published pages.</p>${error ? `<p class="error">${esc(error)}</p>` : ""}<form method="post" action="/login"><input name="token" type="password" autocomplete="current-password" placeholder="Admin token" required autofocus><button type="submit">Sign in</button></form></main></body></html>`;
+}
+function dashboard(items, q2 = "") {
+  const needle = q2.trim().toLowerCase();
+  const shown2 = needle ? items.filter((item) => `${item.title} ${item.name} ${item.kind}`.toLowerCase().includes(needle)) : items;
+  const rows = shown2.map((item) => `<tr><td><a href="${pageUrl(null, item.id)}" target="_blank" rel="noopener">${esc(item.title)}</a><br><small>${esc(item.name)}</small></td><td>${esc(item.kind)}</td><td>${esc(item.updatedAt ?? item.createdAt ?? "")}</td><td>${Math.ceil((item.size ?? 0) / 1024)} KB</td><td><form method="post" action="/delete/${item.id}"><button type="submit">Delete</button></form></td></tr>`).join("\n");
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Published pages</title><style>
+body{margin:0;background:#f5f1e8;color:#1f2937;font-family:system-ui,sans-serif}main{max-width:1100px;margin:0 auto;padding:28px}header{display:flex;gap:1rem;align-items:end;justify-content:space-between}h1{font-size:1.5rem;margin:0}p{color:#57534e}form{margin:0}input{padding:.55rem;border:1px solid #a8a29e;border-radius:8px}button{padding:.45rem .65rem;border:1px solid #a8a29e;border-radius:7px;background:white;cursor:pointer}table{width:100%;margin-top:1rem;border-collapse:collapse;background:white;border-radius:10px;overflow:hidden;box-shadow:0 8px 24px #0001}th,td{padding:.75rem;border-bottom:1px solid #e7e5e4;text-align:left;vertical-align:top}th{font-size:.85rem;color:#57534e;background:#fafaf9}small{color:#78716c}.empty{padding:2rem;text-align:center;color:#78716c}.top{display:flex;gap:.5rem;align-items:center}</style></head><body><main><header><div><h1>Published pages</h1><p>${items.length} page${items.length === 1 ? "" : "s"} stored on this service.</p></div><form method="post" action="/logout"><button type="submit">Sign out</button></form></header><form class="top" method="get" action="/"><input name="q" value="${esc(q2)}" placeholder="Search title, file or kind"><button type="submit">Search</button></form><table><thead><tr><th>Page</th><th>Kind</th><th>Updated</th><th>Size</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">No published pages.</td></tr>`}</tbody></table></main></body></html>`;
+}
+async function apiSave(req, res, store, method) {
+  let body;
+  try {
+    body = JSON.parse(await readBody(req, MAX_REMOTE_PAGE_BYTES + 1024 * 1024));
+  } catch (e) {
+    return json(res, e.status === 413 ? 413 : 400, { error: e.status === 413 ? "Page too large" : "Invalid JSON" }, method);
+  }
+  try {
+    const file = cleanText(body.file, "page.html", 240);
+    const name2 = cleanText(body.name, file.replace(/\.html?$/i, ""), 160);
+    const meta = store.save({ name: name2, title: body.title, kind: body.kind, file, html: body.html });
+    return json(res, 200, { id: meta.id, url: pageUrl(req, meta.id), title: meta.title, updatedAt: meta.updatedAt }, method);
+  } catch (e) {
+    if (!(e instanceof RemoteError)) throw e;
+    return json(res, 400, { error: e.message }, method);
+  }
+}
+async function handle(req, res, { store, token, publishToken, secureCookie = false }) {
+  const method = req.method ?? "GET";
+  const url = new URL(req.url ?? "/", "http://remote.invalid");
+  const path = url.pathname;
+  if (path === "/health") return json(res, 200, { ok: true }, method);
+  if (path === "/login" && method === "POST") {
+    const form = new URLSearchParams(await readBody(req, MAX_AUTH_BYTES));
+    if (!tokenMatches2(form.get("token"), token)) return htmlReply(res, 403, loginPage("Invalid token"), method);
+    res.writeHead(303, {
+      ...ADMIN_HEADERS,
+      Location: "/",
+      "Set-Cookie": `${COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/${secureCookie ? "; Secure" : ""}`,
+      "Content-Length": 0
+    });
+    return res.end();
+  }
+  if (path === "/logout" && method === "POST") {
+    res.writeHead(303, {
+      ...ADMIN_HEADERS,
+      Location: "/",
+      "Set-Cookie": `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureCookie ? "; Secure" : ""}`,
+      "Content-Length": 0
+    });
+    return res.end();
+  }
+  const deleteMatch = path.match(/^\/delete\/([A-Za-z0-9_-]{22})$/);
+  if (deleteMatch && method === "POST") {
+    if (!adminCookie(req, token)) return notFound2(res, method);
+    store.remove(deleteMatch[1]);
+    return redirect(res, "/");
+  }
+  if (path === "/" && (method === "GET" || method === "HEAD")) {
+    if (!adminCookie(req, token)) return htmlReply(res, 200, loginPage(), method);
+    return htmlReply(res, 200, dashboard(store.list(), url.searchParams.get("q") ?? ""), method);
+  }
+  if (path === "/api/pages") {
+    if (method === "POST") {
+      if (!publishBearer(req, token, publishToken)) return json(res, 401, { error: "Missing or invalid bearer token" }, method);
+      return await apiSave(req, res, store, method);
+    }
+    if (!adminBearer(req, token)) return json(res, 401, { error: "Missing or invalid bearer token" }, method);
+    if (method === "GET" || method === "HEAD") return json(res, 200, { pages: store.list() }, method);
+    res.setHeader("Allow", "GET, HEAD, POST");
+    return json(res, 405, { error: "Method not allowed" }, method);
+  }
+  const apiDelete = path.match(/^\/api\/pages\/([A-Za-z0-9_-]{22})$/);
+  if (apiDelete) {
+    if (!adminBearer(req, token)) return json(res, 401, { error: "Missing or invalid bearer token" }, method);
+    if (method !== "DELETE") {
+      res.setHeader("Allow", "DELETE");
+      return json(res, 405, { error: "Method not allowed" }, method);
+    }
+    const removed = store.remove(apiDelete[1]);
+    return json(res, removed ? 200 : 404, { ok: removed }, method);
+  }
+  const pageMatch = path.match(/^\/p\/([A-Za-z0-9_-]{22})$/);
+  if (pageMatch && (method === "GET" || method === "HEAD")) {
+    const dest = req.headers["sec-fetch-dest"];
+    if (dest !== void 0 && dest !== "document") return notFound2(res, method);
+    const page = store.read(pageMatch[1]);
+    if (!page) return notFound2(res, method);
+    return reply2(res, 200, "text/html; charset=utf-8", page.html, PAGE_HEADERS, method);
+  }
+  return notFound2(res, method);
+}
+function remotePublicOrigin(input) {
+  if (input === void 0) return void 0;
+  let url;
+  try {
+    url = new URL(String(input));
+  } catch {
+    throw new RemoteError("--public-url must be an http:// or https:// origin");
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new RemoteError("--public-url must be an http:// or https:// origin without a path, credentials, query or fragment");
+  }
+  return url.origin;
+}
+async function startRemoteServer({ dataDir, token, publishToken, port = REMOTE_DEFAULT_PORT, host = "127.0.0.1", publicUrl } = {}) {
+  if (!token || String(token).length < 16) throw new RemoteError("The remote service needs an admin token of at least 16 characters (AM_REMOTE_TOKEN or the admin-token file)");
+  if (!dataDir) throw new RemoteError("The remote service needs a data directory");
+  const publicOrigin = remotePublicOrigin(publicUrl);
+  const store = new RemoteStore(dataDir);
+  const effectivePublishToken = publishToken === void 0 || publishToken === null || publishToken === "" ? String(token) : String(publishToken);
+  if (effectivePublishToken.length < 16) throw new RemoteError("The publish token must contain at least 16 characters");
+  const server = createServer2((req, res) => {
+    handle(req, res, { store, token: String(token), publishToken: effectivePublishToken, secureCookie: publicOrigin?.startsWith("https://") }).catch(() => notFound2(res, req.method ?? "GET"));
+  });
+  await new Promise((done, fail) => {
+    server.once("error", (e) => fail(e.code === "EADDRINUSE" ? new RemoteError(`Port ${port} is already in use; pick another with --port <n>`) : e));
+    server.listen(port, host, done);
+  });
+  const actual = server.address().port;
+  const shownHost = host === "0.0.0.0" ? "127.0.0.1" : host;
+  const baseUrl = publicOrigin ?? `http://${shownHost}:${actual}`;
+  let closed;
+  const close = () => {
+    closed ??= new Promise((done) => {
+      server.close(() => done());
+      server.closeAllConnections();
+    });
+    return closed;
+  };
+  return { port: actual, host, baseUrl, dataDir, close, server };
+}
+
+// src/publish.js
+import { readFileSync as readFileSync12 } from "node:fs";
+import { basename as basename6 } from "node:path";
+var PublishError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "PublishError";
+  }
+};
+function normalizePublishUrl(input) {
+  if (typeof input !== "string" || !input.trim()) return "";
+  let url;
+  try {
+    url = new URL(input.trim());
+  } catch {
+    throw new PublishError("publish_url must be an http:// or https:// origin");
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new PublishError("publish_url must be an http:// or https:// origin without a path, credentials, query or fragment");
+  }
+  return url.origin;
+}
+function titleFrom(html, fallback) {
+  const source = readPage(html).source;
+  const titled = source?.match(/^title:\s*["']?(.+?)["']?\s*$/m)?.[1] ?? source?.match(/^#\s+(.+)$/m)?.[1];
+  if (titled) return titled;
+  const heading = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return heading || fallback;
+}
+async function publishPage(file, { baseUrl, token, name: publishName, fetchImpl = fetch, timeout = 15e3 } = {}) {
+  const origin = normalizePublishUrl(baseUrl);
+  if (!origin) throw new PublishError("Remote publishing needs publish_url (am config set publish_url <origin>)");
+  if (!token) throw new PublishError("Remote publishing needs a token (am config set publish_token <token> or AM_PUBLISH_TOKEN)");
+  const html = readFileSync12(file, "utf8");
+  const page = readPage(html);
+  const name2 = publishName ?? basename6(file).replace(/\.html?$/i, "");
+  const body = {
+    name: name2,
+    title: titleFrom(html, name2),
+    kind: page.video ? "video" : "page",
+    file: basename6(file),
+    html
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  let res;
+  try {
+    res = await fetchImpl(new URL("/api/pages", origin), {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+  } catch (e) {
+    throw new PublishError(e.name === "AbortError" ? `The remote service did not answer within ${Math.round(timeout / 1e3)} seconds` : `Cannot reach the remote service: ${e.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+  }
+  if (!res.ok) throw new PublishError(`The remote service refused the page (${res.status}${data?.error ? `: ${data.error}` : ""})`);
+  if (typeof data?.url !== "string" || !data.url.startsWith("/p/")) throw new PublishError("The remote service returned an invalid response");
+  return { id: data.id, url: new URL(data.url, origin).toString(), title: data.title ?? body.title, updatedAt: data.updatedAt };
+}
+
 // src/cli.js
 var MAX_LISTED_WARNINGS = 20;
 var USAGE = `Answer me with HTML ${VERSION} \u2014 renders a Markdown draft into a single-file HTML explainer page
@@ -15473,6 +15866,9 @@ Usage:
   am lint   <file|->  [--style off|80|strict]     run only the STE controlled-writing check
   am config [set <key> <value> | get <key> | reset [key]]  show or change settings
   am serve  [--port 8765] [--lan | --tailscale | --public-url <origin>] [--secret-file <path>]  serve pages over http on 127.0.0.1 (--lan: on the local network; --tailscale: on your tailnet only); am render then prints a link:
+  am publish <page.html>                          upload a rendered page to the configured remote publishing service
+  am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]
+                                                  run the self-hosted remote publishing and management service
   am clean  [--days 30] [--all] [--dry-run]       delete old pages, videos and saved drafts, and the voice-over cache
   am theme check <name|file.json> [--no-open]     check a theme's colors and contrast, and render specimen pages
   am theme add <name> [--use] [--force]           install a theme from the catalog (answer-me-with-html.com/themes/); --use makes it the default
@@ -15485,6 +15881,7 @@ Usage:
 - Output goes to ~/.answer-me-with-html/pages/ by default (change it with the AM_HOME environment variable).
 - A page with STE, code or ref warnings does not open. Fix the draft and render again with --replace <page>: the earlier page is deleted once the new one is written.
 - Set auto-open, the default theme and more with am config; --open / --no-open apply to this run only.
+- When publish_url is set, every rendered, patched or video page is published by default; --no-publish skips this run.
 - am patch reads the source draft from the page's hidden #am-source, changes only the ## section that --panel names, and writes the page back to the same path.`;
 var FORMAT = `Draft format (extended Markdown)
 
@@ -15677,6 +16074,9 @@ async function main(argv, io = {}) {
         tailscale: { type: "boolean" },
         "public-url": { type: "string" },
         "secret-file": { type: "string" },
+        "no-publish": { type: "boolean" },
+        data: { type: "string" },
+        host: { type: "string" },
         all: { type: "boolean" },
         "dry-run": { type: "boolean" },
         use: { type: "boolean" },
@@ -15706,6 +16106,10 @@ ${USAGE}`);
       return withSource(arg, io, fail, (src, _baseDir, from) => cmdVideo(src, opts, ctx, from));
     case "export":
       return cmdExport(arg, opts, ctx);
+    case "publish":
+      return cmdPublish(arg, ctx);
+    case "remote":
+      return cmdRemote(arg, opts, ctx);
     case "lint":
       return withSource(arg, io, fail, (src) => cmdLint(src, opts, { print, fail }));
     case "config":
@@ -15737,7 +16141,7 @@ async function withSource(arg, io, fail, fn3) {
   const cwd = io.cwd ?? process.cwd();
   let src;
   try {
-    src = arg === "-" ? await readStream(io.stdin ?? process.stdin) : readFileSync11(resolve8(cwd, arg), "utf8");
+    src = arg === "-" ? await readStream(io.stdin ?? process.stdin) : readFileSync13(resolve8(cwd, arg), "utf8");
   } catch (e) {
     fail(`\u2717 Cannot read the draft: ${e.message}`);
     return 2;
@@ -15770,7 +16174,7 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   const pages = pagesDir(ctx.env, config);
   const replaced = opts.replace === void 0 ? null : pagePath(opts.replace, ctx, pages);
   if (replaced === false) {
-    fail(`\u2717 --replace takes a page that am render wrote (a .html file in ${pages} or ${join14(tempHome(), "pages")})`);
+    fail(`\u2717 --replace takes a page that am render wrote (a .html file in ${pages} or ${join15(tempHome(), "pages")})`);
     return 2;
   }
   const { theme, mode, style } = config.values;
@@ -15794,7 +16198,7 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
 }
 var updateFor = (config, { env, io }) => pageUpdate(readState(amHome(env)), VERSION, io.scriptPath, env, config.values);
 var hasWarnings = (result) => hasRetryWarnings(result) || (result.stats.componentWarnings ?? []).length > 0 || (result.stats.htmlWarnings ?? []).length > 0;
-var draftsDir = (home) => join14(resolve8(home), "drafts");
+var draftsDir = (home) => join15(resolve8(home), "drafts");
 function draftTitle(src) {
   const m = src.match(/^title:\s*["']?(.+?)["']?\s*$/m) ?? src.match(/^#\s+(.+)$/m);
   return m?.[1] ?? "";
@@ -15815,18 +16219,18 @@ function saveDraft(src, { env, io }) {
   for (const folder of folders) {
     try {
       const dir = folder();
-      mkdirSync6(dir, { recursive: true });
+      mkdirSync7(dir, { recursive: true });
       return writeNew(dir, name2, src);
     } catch {
     }
   }
   return null;
 }
-function writeNew(dir, name2, text2) {
+function writeNew(dir, name2, text3) {
   for (let n = 1; ; n++) {
-    const file = join14(dir, n === 1 ? name2 : name2.replace(/\.md$/, `-${n}.md`));
+    const file = join15(dir, n === 1 ? name2 : name2.replace(/\.md$/, `-${n}.md`));
     try {
-      writeFileSync8(file, text2, { flag: "wx" });
+      writeFileSync9(file, text3, { flag: "wx" });
       return file;
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
@@ -15840,14 +16244,14 @@ function keepDraft(result, src, from, ctx) {
     if (saved) ctx.print(`  draft: ${saved}`);
   } else if (from?.file && !warned && isKeptDraft(from.file, ctx)) {
     try {
-      rmSync7(from.file, { force: true });
+      rmSync8(from.file, { force: true });
     } catch (e) {
       ctx.fail(`! Kept the draft ${from.file} (${e.code ?? e.message})`);
     }
   }
 }
 function isKeptDraft(path, { env }) {
-  return [draftsDir(amHome(env)), draftsDir(tempHome())].includes(dirname5(path)) && basename6(path).endsWith(".md");
+  return [draftsDir(amHome(env)), draftsDir(tempHome())].includes(dirname5(path)) && basename7(path).endsWith(".md");
 }
 var isDraftError = (e) => e instanceof DraftErrors || e instanceof RenderError || e instanceof LintError || e instanceof ParseError && e.line > 0;
 function reportDraftError(e, src, from, ctx) {
@@ -15859,10 +16263,10 @@ function reportDraftError(e, src, from, ctx) {
   return code;
 }
 var hasRetryWarnings = (result) => result.warnings.length > 0 || (result.stats.codeWarnings ?? []).length > 0 || (result.stats.refWarnings ?? []).length > 0 || (result.stats.mathWarnings ?? []).length > 0;
-function pagePath(arg, { env, io }, pages = join14(amHome(env), "pages")) {
+function pagePath(arg, { env, io }, pages = join15(amHome(env), "pages")) {
   const path = resolve8(io.cwd ?? process.cwd(), arg);
   const folders = [resolve8(pages), resolve8(tempHome(), "pages")];
-  return folders.includes(dirname5(path)) && basename6(path).endsWith(".html") ? path : false;
+  return folders.includes(dirname5(path)) && basename7(path).endsWith(".html") ? path : false;
 }
 var EXPORT_HELP = `Export a rendered page as an A4 PDF and/or PNG slices for a chat app
 
@@ -15960,7 +16364,7 @@ async function cmdPatch(htmlArg, fromArg, opts, ctx) {
   const file = resolve8(cwd, htmlArg);
   let html;
   try {
-    html = readFileSync11(file, "utf8");
+    html = readFileSync13(file, "utf8");
   } catch (e) {
     fail(`\u2717 Cannot read the HTML: ${e.message}`);
     return 2;
@@ -15974,7 +16378,7 @@ async function cmdPatch(htmlArg, fromArg, opts, ctx) {
   const from = opts.from ?? fromArg;
   let replacement;
   try {
-    replacement = !from || from === "-" ? await readStream(io.stdin ?? process.stdin) : readFileSync11(resolve8(cwd, from), "utf8");
+    replacement = !from || from === "-" ? await readStream(io.stdin ?? process.stdin) : readFileSync13(resolve8(cwd, from), "utf8");
   } catch (e) {
     fail(`\u2717 Cannot read the new panel draft: ${e.message}`);
     return 2;
@@ -16129,7 +16533,7 @@ function narrationCache(home) {
     if (!isDenied(e)) throw e;
     return void 0;
   }
-  return join14(home, "cache", "tts");
+  return join15(home, "cache", "tts");
 }
 function voiceSummary(provider, captionsOnly = []) {
   if (!provider) return "none (captions only)";
@@ -16160,7 +16564,7 @@ function loadConfig({ fail, env, themes: themes2 }) {
 function themeWarnings({ fail, themes: themes2 }) {
   themes2.warnings.forEach((w) => fail(`! ${w}`));
 }
-function outputPath(dir, title, opts, { env, io, fail }, folder = join14(amHome(env), dir)) {
+function outputPath(dir, title, opts, { env, io, fail }, folder = join15(amHome(env), dir)) {
   if (opts.out) {
     const file2 = resolve8(io.cwd ?? process.cwd(), opts.out);
     if (statSync7(file2, { throwIfNoEntry: false })?.isDirectory()) {
@@ -16169,40 +16573,40 @@ function outputPath(dir, title, opts, { env, io, fail }, folder = join14(amHome(
     }
     return file2;
   }
-  const file = join14(folder, `${slug(title)}-${stamp(new Date(io.now?.() ?? Date.now()))}.html`);
+  const file = join15(folder, `${slug(title)}-${stamp(new Date(io.now?.() ?? Date.now()))}.html`);
   return opts.replace === void 0 ? unusedPagePath(file) : file;
 }
 function unusedPagePath(file) {
   for (let n = 1; ; n++) {
     const candidate = n === 1 ? file : file.replace(/\.html$/, `-${n}.html`);
-    if (!existsSync8(candidate)) return candidate;
+    if (!existsSync9(candidate)) return candidate;
   }
 }
 var inside = (dir, target) => {
   const rel = relative4(resolve8(dir), resolve8(target));
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep6}`) && !isAbsolute6(rel);
 };
-function writePage(file, html, env, pages = join14(amHome(env), "pages"), modeFrom = null) {
+function writePage(file, html, env, pages = join15(amHome(env), "pages"), modeFrom = null) {
   const home = resolve8(amHome(env));
   const path = resolve8(file);
   if (inside(home, path)) ensureHome(home);
-  mkdirSync6(dirname5(file), { recursive: true });
-  if (!inside(pages, path)) return writeFileSync8(file, html);
-  const tmp = join14(dirname5(file), `.${basename6(file)}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`);
+  mkdirSync7(dirname5(file), { recursive: true });
+  if (!inside(pages, path)) return writeFileSync9(file, html);
+  const tmp = join15(dirname5(file), `.${basename7(file)}.${process.pid}.${randomBytes3(6).toString("hex")}.tmp`);
   const mode = (modeFrom && modeOf(modeFrom)) ?? statSync7(file, { throwIfNoEntry: false })?.mode;
   let fd = null;
   let created = false;
   try {
     fd = openSync2(tmp, "wx", mode === void 0 ? 438 : 384);
     created = true;
-    writeFileSync8(fd, html);
+    writeFileSync9(fd, html);
     closeSync2(fd);
     fd = null;
-    if (mode !== void 0) chmodSync2(tmp, mode & 511);
+    if (mode !== void 0) chmodSync3(tmp, mode & 511);
     renameOver(tmp, file);
   } finally {
     if (fd !== null) closeSync2(fd);
-    if (created) rmSync7(tmp, { force: true });
+    if (created) rmSync8(tmp, { force: true });
   }
 }
 function modeOf(path) {
@@ -16215,11 +16619,11 @@ function modeOf(path) {
 }
 function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, env }) {
   const home = amHome(env);
-  const pageRoot = pages ?? join14(home, "pages");
+  const pageRoot = pages ?? join15(home, "pages");
   const inHome = inside(home, file);
   const hint = (path) => {
     if (inPlace) return "Copy the page to a folder this session can write to and patch the copy";
-    return inHome ? `If this session can write only inside the workspace, run the command again with -o "<workspace>/.tmp/answers/${basename6(path)}"` : "Give -o a file in a folder this session can write to";
+    return inHome ? `If this session can write only inside the workspace, run the command again with -o "<workspace>/.tmp/answers/${basename7(path)}"` : "Give -o a file in a folder this session can write to";
   };
   const refuse = (path, e) => fail(`\u2717 Cannot write the page: permission denied (${e.code}) ${path}. ${hint(path)}`);
   try {
@@ -16228,10 +16632,10 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
   } catch (e) {
     if (!isDenied(e)) throw e;
     if (!(fallback && inHome)) return refuse(file, e), null;
-    const spare = join14(tempHome(), fallback, basename6(file));
+    const spare = join15(tempHome(), fallback, basename7(file));
     try {
       checkedTempHome({ create: true });
-      writePage(spare, html, env, join14(tempHome(), "pages"), modeFrom);
+      writePage(spare, html, env, join15(tempHome(), "pages"), modeFrom);
       return { file: spare, notice: `  ! ${home} is not writable (${e.code}): saved in the temporary folder, which the system may clear` };
     } catch (t) {
       if (t instanceof UnsafeTempHome) fail(`\u2717 Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
@@ -16243,7 +16647,7 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
 }
 function removeEarlier(file, { fail }) {
   try {
-    rmSync7(file, { force: true });
+    rmSync8(file, { force: true });
   } catch (e) {
     if (!isDenied(e)) throw e;
     fail(`! Kept the earlier page ${file} (permission denied, ${e.code})`);
@@ -16305,10 +16709,103 @@ function summaryLine(result) {
   return `${meta.template} \xB7 ${meta.theme} \xB7 ${count(stats.panels, "panel")}${comps ? ` \xB7 ${comps}` : ""}`;
 }
 var count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-function finish(file, opts, config, ctx) {
+async function finish(file, opts, config, ctx) {
+  const publishName = opts.replace ? basename7(opts.replace).replace(/\.html?$/i, "") : basename7(file).replace(/\.html?$/i, "");
+  if (!opts["no-publish"]) await publishIfConfigured(file, config, ctx, publishName);
   printHints(config, ctx);
   if (shouldOpen(opts, ctx.env, config.values)) (ctx.io.open ?? openFile)(file);
   return 0;
+}
+async function publishIfConfigured(file, config, { print, env, io }, name2) {
+  const { publish, publish_url, publish_token } = config.values;
+  if (!publish || !publish_url) return null;
+  const token = env.AM_PUBLISH_TOKEN || publish_token;
+  try {
+    const published = await (io.publishPage ?? publishPage)(file, { baseUrl: publish_url, token, name: name2, fetchImpl: io.fetch });
+    print(`  remote: ${published.url}`);
+    return published.url;
+  } catch (e) {
+    print(`! Remote publish failed: ${e.message}`);
+    return null;
+  }
+}
+async function cmdPublish(arg, ctx) {
+  const { print, fail, env, io } = ctx;
+  if (!arg) {
+    fail("\u2717 Missing the page argument: pass the .html file am render wrote");
+    return 2;
+  }
+  const file = resolve8(io.cwd ?? process.cwd(), arg);
+  if (!basename7(file).endsWith(".html") || !existsSync9(file)) {
+    fail(`\u2717 ${arg} is not an existing .html file: am publish takes a page am render wrote`);
+    return 2;
+  }
+  const config = loadConfig(ctx);
+  if (!config.values.publish_url) {
+    fail("\u2717 Remote publishing is not configured: run am config set publish_url <origin> and am config set publish_token <token>");
+    return 2;
+  }
+  const token = env.AM_PUBLISH_TOKEN || config.values.publish_token;
+  if (!token) {
+    fail("\u2717 Remote publishing needs a token: run am config set publish_token <token> or set AM_PUBLISH_TOKEN");
+    return 2;
+  }
+  try {
+    const published = await publishPage(file, { baseUrl: config.values.publish_url, token, fetchImpl: io.fetch });
+    print(`\u2713 ${published.url}`);
+    return 0;
+  } catch (e) {
+    fail(`\u2717 Remote publish failed: ${e.message}`);
+    return 1;
+  }
+}
+function readOrCreateRemoteToken(dataDir, name2, label) {
+  mkdirSync7(dataDir, { recursive: true, mode: 448 });
+  const file = join15(dataDir, name2);
+  if (existsSync9(file)) {
+    const token2 = readFileSync13(file, "utf8").trim();
+    if (token2.length < 16) throw new RemoteError(`${file} must contain ${label} of at least 16 characters`);
+    return { token: token2, file, created: false };
+  }
+  const token = randomBytes3(32).toString("hex");
+  writeFileSync9(file, token, { mode: 384, flag: "wx" });
+  return { token, file, created: true };
+}
+async function cmdRemote(action, opts, { print, fail, env, io }) {
+  if (action !== "serve") {
+    fail("\u2717 Usage: am remote serve [--port 8780] [--data <dir>] [--host <addr>] [--public-url <origin>]");
+    return 2;
+  }
+  if (opts.port !== void 0 && !(/^\d+$/.test(opts.port.trim()) && Number(opts.port) <= 65535)) {
+    fail("\u2717 --port needs a number from 0 to 65535 (0 picks a free port)");
+    return 2;
+  }
+  const cwd = io.cwd ?? process.cwd();
+  const dataDir = opts.data ? resolve8(cwd, opts.data) : join15(amHome(env), "remote");
+  const port = opts.port === void 0 ? REMOTE_DEFAULT_PORT : Number(opts.port);
+  const host = opts.host ?? (opts.lan ? "0.0.0.0" : "127.0.0.1");
+  try {
+    const stored = env.AM_REMOTE_TOKEN ? { token: env.AM_REMOTE_TOKEN, file: null } : readOrCreateRemoteToken(dataDir, "admin-token", "an admin token");
+    const publishStored = env.AM_REMOTE_PUBLISH_TOKEN ? { token: env.AM_REMOTE_PUBLISH_TOKEN, file: null } : env.AM_REMOTE_TOKEN ? stored : readOrCreateRemoteToken(dataDir, "publish-token", "a publish token");
+    const srv = await startRemoteServer({ dataDir, token: stored.token, publishToken: publishStored.token, port, host, publicUrl: opts["public-url"] });
+    return await new Promise((done) => {
+      const stop = () => srv.close().then(() => done(0));
+      process.once("SIGINT", stop);
+      process.once("SIGTERM", stop);
+      process.once("SIGHUP", stop);
+      print(`\u2713 Remote publishing service on ${srv.baseUrl} (Ctrl-C to stop)`);
+      print(`  data: ${dataDir}`);
+      print(stored.file ? `  admin token file: ${stored.file}` : "  admin token: from AM_REMOTE_TOKEN");
+      print(publishStored.file ? `  publish token file: ${publishStored.file}` : publishStored === stored ? "  publish token: same as the admin token" : "  publish token: from AM_REMOTE_PUBLISH_TOKEN");
+      print(`  configure publishers: am config set publish_url ${srv.baseUrl}; am config set publish_token <publish-token>`);
+      const insecurePublic = srv.baseUrl.startsWith("http://") && !/^http:\/\/(127\.|localhost|\[::1\])/.test(srv.baseUrl);
+      if (host === "0.0.0.0" || insecurePublic) print("  WARNING: use HTTPS in production; page links are secrets, but HTTP traffic is not encrypted");
+    });
+  } catch (e) {
+    if (!(e instanceof RemoteError)) throw e;
+    fail(`\u2717 ${e.message}`);
+    return 1;
+  }
 }
 function printHints(config, { env, io, print }) {
   try {
@@ -16421,18 +16918,19 @@ function reportError(e, fail) {
   }
   throw e;
 }
-var showValue = (v) => typeof v === "boolean" ? v ? "on" : "off" : String(v);
+var showValue = (v, { secret = false } = {}) => secret && v ? "(set)" : typeof v === "boolean" ? v ? "on" : "off" : String(v);
 function cmdConfig(args, { print, fail, env, themes: themes2 }) {
   const [action, key, value] = args;
   try {
     if (action === "set") {
       if (key === void 0 || value === void 0) throw new ConfigError("Usage: am config set <key> <value>");
-      print(`\u2713 ${key} = ${showValue(setConfig(key, value, env, themes2))}`);
+      const next = setConfig(key, value, env, themes2);
+      print(`\u2713 ${key} = ${showValue(next, { secret: CONFIG_KEYS[key]?.type === "secret" })}`);
       return 0;
     }
     if (action === "get") {
       if (!CONFIG_KEYS[key]) throw new ConfigError(`No setting named "${key}". Available: ${Object.keys(CONFIG_KEYS).join(" | ")}`);
-      print(showValue(readConfig(env, themes2).values[key]));
+      print(showValue(readConfig(env, themes2).values[key], { secret: CONFIG_KEYS[key].type === "secret" }));
       return 0;
     }
     if (action === "reset") {
@@ -16452,8 +16950,8 @@ function cmdConfig(args, { print, fail, env, themes: themes2 }) {
   print(`Config file: ${path}`);
   for (const [k, spec] of Object.entries(CONFIG_KEYS)) {
     const mark = k in stored ? "*" : " ";
-    const options = spec.type === "bool" ? "on | off" : spec.type === "number" ? `${spec.min}\u2013${spec.max}, step ${spec.step}` : spec.type === "path" ? "a folder path" : configChoices(k, themes2).join(" | ");
-    const shown2 = showValue(values[k]);
+    const options = spec.type === "bool" ? "on | off" : spec.type === "number" ? `${spec.min}\u2013${spec.max}, step ${spec.step}` : spec.type === "path" ? "a folder path" : spec.type === "url" ? "an http(s) origin" : spec.type === "secret" ? "a token" : configChoices(k, themes2).join(" | ");
+    const shown2 = showValue(values[k], { secret: spec.type === "secret" });
     print(`${mark} ${k.padEnd(19)}${shown2.length >= 10 ? `${shown2} ` : shown2.padEnd(10)}${spec.label} (${options})`);
   }
   if (env.AM_NO_OPEN && env.AM_NO_OPEN !== "0") print("Note: the AM_NO_OPEN environment variable is set and overrides the open setting.");
@@ -16494,13 +16992,13 @@ function cmdTheme(action, target, opts, ctx) {
     return 2;
   }
   const isFile = /\.json$/i.test(target) || /[\\/]/.test(target);
-  const path = isFile ? resolve8(io.cwd ?? process.cwd(), target) : join14(amHome(env), "themes", `${target}.json`);
-  const name2 = isFile ? basename6(path).replace(/\.json$/i, "") : target;
+  const path = isFile ? resolve8(io.cwd ?? process.cwd(), target) : join15(amHome(env), "themes", `${target}.json`);
+  const name2 = isFile ? basename7(path).replace(/\.json$/i, "") : target;
   let theme;
   let errors = [];
   if (!isFile && getTheme(name2)) {
     theme = getTheme(name2);
-  } else if (existsSync8(path)) {
+  } else if (existsSync9(path)) {
     ({ theme, errors } = readThemeFile(path, themeNames("video")));
   } else {
     fail(`\u2717 No theme named "${target}": ${path} does not exist`);
