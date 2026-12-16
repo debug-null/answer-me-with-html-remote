@@ -10,10 +10,10 @@ DONE WHEN: `node <skill dir>/scripts/am.mjs --version` prints a version number, 
 
 ## Rules
 
-- Do not ask me questions. The only exception is Step 1: if Node.js is missing or too old, ask me once whether to install it, because nothing else can work without it.
+- Do not ask me questions. The only exceptions are Step 1, if Node.js is missing or too old, and Step 2, if replacing an upstream install needs my decision.
 - Run only the commands in this file. Do not clone the repository or build anything. The CLI is already bundled in the skill.
 - Install **one** way per agent. A skill and a plugin with the same name load twice and their instructions conflict.
-- Never remove or overwrite an existing install. If one exists, keep it (Step 2).
+- This fork uses the same skill and plugin name as upstream. Never keep both. Never remove or overwrite an existing install without asking (Step 2).
 - Do not add the always-on rule to any rules file yourself. Recommend it in the report and ask (Step 5).
 - Put the commands of one step in a single shell call, so I approve as few prompts as possible.
 
@@ -50,11 +50,11 @@ If it is older or missing, show me the exact command for my system below and ask
 ls -d ~/.agents/skills/answer-me-with-html ~/.claude/skills/answer-me-with-html 2>/dev/null; claude plugin list 2>/dev/null | grep answer-me-with-html
 ```
 
-Decide without asking:
+Decide:
 
 - Nothing found: go to Step 3.
-- Found, and it is the way Step 3 would install for you: update it, then go to Step 4. Use `npx -y skills update answer-me-with-html -y` for a skill, or `claude plugin update answer-me-with-html@answer-me-with-html` for the plugin.
-- Found, but a different way (for example a skill, while you are in Claude Code): keep it, skip Step 3, and go to Step 4. In the report, say which way is installed and what the other way would add.
+- Found, and its bundled CLI already contains `am remote login`: it is this fork. If it is the way Step 3 would install for you, update it, then go to Step 4. Use `npx -y skills update answer-me-with-html -y` for a skill, or `claude plugin update answer-me-with-html@answer-me-with-html` for the plugin. If it is a different way (for example a skill, while you are in Claude Code), keep it, skip Step 3, and go to Step 4; in the report, say which way is installed and what the other way would add.
+- Found, but it is the upstream version without remote publishing: stop and ask me whether to replace it. Do not install the fork beside it, because both use the name `answer-me-with-html` and their instructions conflict.
 
 ## Step 3: Install
 
