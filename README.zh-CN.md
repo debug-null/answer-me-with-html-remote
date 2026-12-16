@@ -29,6 +29,14 @@
   <img src="docs/images/text-vs-page-zh.png" alt="同一个 TCP 问题的两种回答：左边是终端里的一堵文字墙，右边是带图表的一页能看懂的页面" width="100%">
 </p> -->
 
+## 这个 fork
+
+这是 [QingYunA/answer-me-with-html](https://github.com/QingYunA/answer-me-with-html) 的下游二次开发版。上游的所有功能都照常工作，fork 在此之上增加了一项能力：
+
+- **自托管远程发布**：`am remote serve` 启动一个小型服务，保存生成页面的副本——即使生成页面的机器离线，页面仍然可以远程查看。`am remote login` 只需在发布机器上配置一次，之后每次 render、video、patch 都会默认上传并打印 `remote:` 链接。浏览器管理后台（用 admin token 登录）可以列表、搜索、打开和删除页面。见[远程发布](#远程发布)。
+
+上游和这个 fork 使用同一个 skill/插件名 `answer-me-with-html`：**只安装其中一个**。维护者请看[与上游同步](#与上游同步)。
+
 装好之后，像平时一样提问就行：
 
 ```
@@ -195,6 +203,31 @@ Server -> Client: SYN-ACK
 > 帮我打开 Answer me with HTML 的高频模式：在你的全局规则文件里加一条规则——"[answer-me-with-html always-on] 只要回复里给出了结论、总结、方案、对比、评审或讲解，就同时用 answer-me-with-html skill 生成一页 HTML（日常结论用 2～4 个面板），先渲染页面，再写文字回复，回复最后按 SKILL.md 对当前宿主的要求附上页面链接，不要先写文字再渲染。哪怕回答很短也要出，不要因为答案不长就跳过。渲染时加 --no-open，不要弹出浏览器。闲聊、没有结论的一两句话、纯命令输出、我要求纯文本时除外。另外，子 Agent 向父 Agent 汇报属于内部材料，不是给用户的回复：按父 Agent 的要求返回完整结论与证据，除了任务明确要求出页面，否则不要生成页面。"
 
 想关掉，把这条规则删掉即可。想让页面少一点？见[少一点主动](docs/reference.zh-CN.md#少一点主动)。
+
+## 与上游同步
+
+这个 fork 跟踪 [QingYunA/answer-me-with-html](https://github.com/QingYunA/answer-me-with-html)。上游出了修复或新功能后，这样合进来：
+
+```bash
+git remote add upstream https://github.com/QingYunA/answer-me-with-html.git   # 只需一次
+git fetch upstream
+git merge upstream/main
+```
+
+推送前先构建和测试：
+
+```bash
+npm install
+npm test
+npm run build
+```
+
+解冲突时的原则：
+
+- 永远不要手改生成的打包文件 `skills/answer-me-with-html/scripts/am.mjs`。在 `src/` 里解冲突，然后跑 `npm run build`，两个一起提交。
+- `package.json`、`skills/.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json` 和 `src/update.js` 要保留 fork 的值：仓库地址指向本 fork，更新检查读的也是本 fork 的 `package.json`——否则用户会被“更新”回上游。
+- README 和 `INSTALL.md` 冲突时：保留 fork 的安装命令和远程发布章节，其余部分采用上游的改动。
+- 优先用 `git merge` 而不是 rebase：fork 改写过一些相同的文件，merge 每个冲突只需解一次。
 
 ## 更新与清理
 

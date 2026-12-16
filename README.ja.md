@@ -33,6 +33,14 @@
   <a href="https://answer-me-with-html.com/"><b>Web サイト</b></a> · <a href="#インストール">インストール</a> · <a href="#質問すると返ってくるもの">例</a> · <a href="#解説動画">動画</a> · <a href="#常時モード推奨">常時モード</a> · <a href="docs/reference.md">リファレンス</a> · <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
+## このフォークについて
+
+これは [QingYunA/answer-me-with-html](https://github.com/QingYunA/answer-me-with-html) のダウンストリームフォークです。アップストリームの機能はすべてそのまま動きます。このフォークはその上に 1 つの機能を追加します：
+
+- **セルフホストのリモート公開**：`am remote serve` が小さなサービスを起動し、生成されたページのコピーを保存します。ページを生成したマシンがオフラインでも読めます。`am remote login` で公開側マシンを一度だけ設定すれば、以後すべての render、video、patch がデフォルトでアップロードされ、`remote:` リンクを表示します。ブラウザーのダッシュボード（admin トークンでサインイン）でページの一覧・検索・表示・削除ができます。[リモート公開](#リモート公開)を参照してください。
+
+アップストリームとこのフォークは同じスキル/プラグイン名 `answer-me-with-html` を使います：**どちらか一方だけ**をインストールしてください。メンテナー向け：[アップストリームとの同期](#アップストリームとの同期)を参照してください。
+
 インストールしたら、いつもどおりに質問してください。
 
 ```
@@ -199,6 +207,31 @@ Server -> Client: SYN-ACK
 > Turn on always-on mode for Answer me with HTML: add a global rule — "[answer-me-with-html always-on] Whenever a reply gives a conclusion, summary, plan, comparison, review or explanation, even a short one, also make a page with the answer-me-with-html skill (2 to 4 panels for routine answers), render it with --no-open before you write the reply, and end the reply with the page link in the format SKILL.md specifies for your host. Skip casual chat, one- or two-sentence replies with no conclusion, pure command output, and requests for plain text. An internal report to another agent is not a user reply: return the findings and evidence the parent asked for, and make no page unless the task explicitly asks for one."
 
 オフにするには、そのルールを削除します。ページの数を減らしたい場合は、[控えめにする](docs/reference.md#less-proactive)をご覧ください。
+
+## アップストリームとの同期
+
+このフォークは [QingYunA/answer-me-with-html](https://github.com/QingYunA/answer-me-with-html) を追跡しています。アップストリームの修正や新機能を取り込むには：
+
+```bash
+git remote add upstream https://github.com/QingYunA/answer-me-with-html.git   # 一度だけ
+git fetch upstream
+git merge upstream/main
+```
+
+プッシュする前にビルドとテストを実行します：
+
+```bash
+npm install
+npm test
+npm run build
+```
+
+コンフリクト解決のルール：
+
+- 生成されたバンドル `skills/answer-me-with-html/scripts/am.mjs` は絶対に手で編集しないでください。`src/` でコンフリクトを解決し、`npm run build` を実行して両方をコミットします。
+- `package.json`、`skills/.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`src/update.js` はフォークの値を保持します：リポジトリー URL はこのフォークを指し、更新チェックもこのフォークの `package.json` を読みます。さもないとユーザーはアップストリームに戻されてしまいます。
+- README と `INSTALL.md` のコンフリクトでは、フォークのインストールコマンドとリモート公開のセクションを保持し、それ以外はアップストリームの変更を取り込みます。
+- rebase より `git merge` を推奨します：フォークは同じファイルを大きく書き換えているため、merge なら各コンフリクトを一度だけ解決すれば済みます。
 
 ## 更新と後片付け
 

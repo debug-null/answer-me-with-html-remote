@@ -29,6 +29,14 @@
   <a href="https://answer-me-with-html.com/"><b>Website</b></a> · <a href="#install">Install</a> · <a href="#what-you-ask-what-you-get">Examples</a> · <a href="#explainer-videos">Videos</a> · <a href="#always-on-mode-recommended">Always-on mode</a> · <a href="docs/reference.md">Reference</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
 </p>
 
+## This fork
+
+This is a downstream fork of [QingYunA/answer-me-with-html](https://github.com/QingYunA/answer-me-with-html). Everything upstream does still works; the fork adds one feature on top:
+
+- **Self-hosted remote publishing**: `am remote serve` runs a small service that stores copies of generated pages, so they stay readable even when the machine that rendered them is offline. `am remote login` configures a publishing machine once; after that every render, video and patch uploads by default and prints a `remote:` link. A browser dashboard (sign in with the admin token) lists, searches, opens and deletes pages. See [Remote publishing](#remote-publishing).
+
+Both upstream and this fork use the skill/plugin name `answer-me-with-html`: install **only one** of them. Maintainers: see [Syncing with upstream](#syncing-with-upstream).
+
 Once installed, ask questions the way you always do:
 
 ```
@@ -195,6 +203,31 @@ It is off by default. We recommend it: you stop asking for pages, and short answ
 > Turn on always-on mode for Answer me with HTML: add a global rule — "[answer-me-with-html always-on] Whenever a reply gives a conclusion, summary, plan, comparison, review or explanation, even a short one, also make a page with the answer-me-with-html skill (2 to 4 panels for routine answers), render it with --no-open before you write the reply, and end the reply with the page link in the format SKILL.md specifies for your host. Skip casual chat, one- or two-sentence replies with no conclusion, pure command output, and requests for plain text. An internal report to another agent is not a user reply: return the findings and evidence the parent asked for, and make no page unless the task explicitly asks for one."
 
 To turn it off, delete that rule. Want fewer pages instead? See [less proactive](docs/reference.md#less-proactive).
+
+## Syncing with upstream
+
+This fork tracks [QingYunA/answer-me-with-html](https://github.com/QingYunA/answer-me-with-html). To pull in upstream fixes and features:
+
+```bash
+git remote add upstream https://github.com/QingYunA/answer-me-with-html.git   # once
+git fetch upstream
+git merge upstream/main
+```
+
+Then rebuild and test before pushing:
+
+```bash
+npm install
+npm test
+npm run build
+```
+
+Rules of thumb when resolving conflicts:
+
+- Never hand-edit the generated bundle `skills/answer-me-with-html/scripts/am.mjs`. Resolve conflicts in `src/`, then run `npm run build` and commit both.
+- Keep the fork's values in `package.json`, `skills/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` and `src/update.js`: repository URLs point at this fork, and the update check reads this fork's `package.json` — otherwise users would be nudged back to upstream.
+- In the READMEs and `INSTALL.md`, keep the fork's install commands and the remote-publishing sections; take upstream's changes to everything else.
+- Prefer `git merge` over rebasing onto upstream: the fork rewrote some of the same files, and merge resolves each conflict once.
 
 ## Updating and cleaning up
 
