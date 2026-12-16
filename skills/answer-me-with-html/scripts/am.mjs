@@ -14650,8 +14650,8 @@ var UPDATE = Object.freeze({
   checkEveryDays: 1,
   hintEveryDays: 3,
   timeoutMs: 5e3,
-  url: "https://raw.githubusercontent.com/QingYunA/answer-me-with-html/main/package.json",
-  highlightsUrl: "https://raw.githubusercontent.com/QingYunA/answer-me-with-html/main/highlights.json"
+  url: "https://raw.githubusercontent.com/debug-null/answer-me-with-html-remote/main/package.json",
+  highlightsUrl: "https://raw.githubusercontent.com/debug-null/answer-me-with-html-remote/main/highlights.json"
 });
 var HIGHLIGHTS = Object.freeze({ lines: 3, chars: 80 });
 var LANGUAGE_ID = /^[a-z]{2,3}(-[A-Za-z]{2,8})*$/;

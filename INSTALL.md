@@ -63,7 +63,7 @@ Decide without asking:
 The plugin carries the skill and also the `/answer-me-with-html:config` and `/answer-me-with-html:clean` commands.
 
 ```bash
-claude plugin marketplace add QingYunA/answer-me-with-html
+claude plugin marketplace add debug-null/answer-me-with-html-remote
 claude plugin install answer-me-with-html@answer-me-with-html
 ```
 
@@ -72,7 +72,7 @@ The plugin loads in the next session, or after I run `/reload-plugins`. Say so i
 ### Any other agent (Codex, Cursor, OpenCode and more)
 
 ```bash
-npx -y skills add QingYunA/answer-me-with-html -g -y -a <your agent name>
+npx -y skills add debug-null/answer-me-with-html-remote -g -y -a <your agent name>
 ```
 
 You know which agent you are. Use the name that `npx -y skills add --help` documents for it. For Claude Code it is `claude-code`. If the installer does not know your name, do not guess and do not ask me: stop this step and put the error in the report, with the "Manual install" link from the README.
@@ -88,7 +88,7 @@ This installs the skill only. It works the same way, but there are no slash comm
 If you are running in DeepSeek Harness, install it as a DSH plugin. Use the profile you run in (`web` is the shipped one):
 
 ```bash
-dsh plugin --profile <profile> add github:QingYunA/answer-me-with-html
+dsh plugin --profile <profile> add github:debug-null/answer-me-with-html-remote
 ```
 
 `dsh plugin add` needs `pnpm` on your `PATH`. The package declares a `dsh.bundle` patch (`cordis.patch.yml`), which mounts its `skills/` directory as a skill provider named `answer-me-with-html`. Nothing is copied into `~/.dsh/skills`. The skill is available in the next DSH session of that profile. If the output says "declares no dsh.bundle", the install did not register the skill: report it.
@@ -122,7 +122,8 @@ Send one message. Keep it to these lines:
 2. The result of the check, and the path of the TCP page if you made one.
 3. What I still need to do, if anything (for example `/reload-plugins`). Say "nothing" if there is nothing.
 4. How to change settings: `/answer-me-with-html:config` for the plugin, or `/answer-me-with-html config` for the skill.
-5. One line: we recommend always-on mode, which adds a small page to every answer with a conclusion. Ask whether I want it, and do not add it yourself. The rule is in "Always-on mode" in [README.md](README.md).
+5. One line: local pages need no setup; remote publishing needs the one-time service and login setup in "Remote publishing" in [README.md](README.md).
+6. One line: we recommend always-on mode, which adds a small page to every answer with a conclusion. Ask whether I want it, and do not add it yourself. The rule is in "Always-on mode" in [README.md](README.md).
 
 ## Troubleshooting
 

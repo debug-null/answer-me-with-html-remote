@@ -4,6 +4,10 @@
 
 <h1 align="center">Answer me with HTML</h1>
 
+<p align="center">
+  <i>Fork of <a href="https://github.com/QingYunA/answer-me-with-html">QingYunA/answer-me-with-html</a> that adds self-hosted remote publishing, login and page management.</i>
+</p>
+
 <!-- <p align="center">
   <img src="docs/images/text-vs-page.png" alt="The same TCP question answered in plain text and with the skill: a wall of terminal text on the left, one readable page with diagrams on the right" width="100%">
 </p> -->
@@ -13,8 +17,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/QingYunA/answer-me-with-html/releases"><img src="https://img.shields.io/github/v/release/QingYunA/answer-me-with-html?style=flat-square&logo=github&labelColor=16181d&color=2ea44f" alt="Release"></a>
-  <a href="https://github.com/QingYunA/answer-me-with-html/stargazers"><img src="https://img.shields.io/github/stars/QingYunA/answer-me-with-html?style=flat-square&logo=github&labelColor=16181d&color=2ea44f" alt="Stars"></a>
+  <a href="https://github.com/debug-null/answer-me-with-html-remote/releases"><img src="https://img.shields.io/github/v/release/debug-null/answer-me-with-html-remote?style=flat-square&logo=github&labelColor=16181d&color=2ea44f" alt="Release"></a>
+  <a href="https://github.com/debug-null/answer-me-with-html-remote/stargazers"><img src="https://img.shields.io/github/stars/debug-null/answer-me-with-html-remote?style=flat-square&logo=github&labelColor=16181d&color=2ea44f" alt="Stars"></a>
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20OpenCode%20%C2%B7%20Pi%20%C2%B7%20DeepSeek%20Harness-2ea44f?style=flat-square&labelColor=16181d" alt="Works with Claude Code, Codex, Cursor, OpenCode, Pi, DeepSeek Harness">
   <a href="https://www.theagenticleaderboard.com/alternatives/answer-me-with-html/"><img src="https://www.theagenticleaderboard.com/badges/new/answer-me-with-html.svg" alt="The New 100"></a>
   <a href="https://ko-fi.com/yunqing_love"><img src="https://img.shields.io/badge/Ko--fi-support-ff5e5b?style=flat-square&logo=kofi&logoColor=white&labelColor=16181d" alt="Support on Ko-fi"></a>
@@ -75,16 +79,16 @@ You need [Node.js](https://nodejs.org/) 20 or newer. There is no `npm install` s
 
 Paste this into Claude Code, Codex, Cursor, OpenCode or any other agent:
 
-> Install Answer me with HTML: read https://raw.githubusercontent.com/QingYunA/answer-me-with-html/main/INSTALL.md and follow it.
+> Install Answer me with HTML: read https://raw.githubusercontent.com/debug-null/answer-me-with-html-remote/main/INSTALL.md and follow it.
 
-[INSTALL.md](INSTALL.md) is written for agents. It installs the plugin in Claude Code and the skill in other agents, keeps an existing install, asks you nothing unless Node.js is missing or older than 20, and ends with one report after checking the result with the TCP three-way handshake page. If your agent cannot open links, use `npx -y skills add QingYunA/answer-me-with-html -g -y -a <your agent name>` (for Claude Code, `-a claude-code`).
+[INSTALL.md](INSTALL.md) is written for agents. It installs the plugin in Claude Code and the skill in other agents, keeps an existing install, asks you nothing unless Node.js is missing or older than 20, and ends with one report after checking the result with the TCP three-way handshake page. If your agent cannot open links, use `npx -y skills add debug-null/answer-me-with-html-remote -g -y -a <your agent name>` (for Claude Code, `-a claude-code`).
 
 ### Claude Code plugin
 
 Run this inside Claude Code:
 
 ```
-/plugin marketplace add QingYunA/answer-me-with-html
+/plugin marketplace add debug-null/answer-me-with-html-remote
 /plugin install answer-me-with-html@answer-me-with-html
 ```
 
@@ -93,13 +97,13 @@ Run this inside Claude Code:
 Run this in a terminal, with the profile you run in (`web` is the shipped one):
 
 ```bash
-dsh plugin --profile web add github:QingYunA/answer-me-with-html
+dsh plugin --profile web add github:debug-null/answer-me-with-html-remote
 ```
 
 ### One command
 
 ```bash
-npx skills add QingYunA/answer-me-with-html
+npx skills add debug-null/answer-me-with-html-remote
 ```
 
 It asks which agents to install into. The installer, [vercel-labs/skills](https://github.com/vercel-labs/skills), supports more than 70 agents.
@@ -110,7 +114,7 @@ It asks which agents to install into. The installer, [vercel-labs/skills](https:
 Copy the `skills/answer-me-with-html` folder into your agent's skill folder. For Claude Code:
 
 ```bash
-git clone --depth 1 https://github.com/QingYunA/answer-me-with-html.git /tmp/answer-me-with-html
+git clone --depth 1 https://github.com/debug-null/answer-me-with-html-remote.git /tmp/answer-me-with-html
 cp -R /tmp/answer-me-with-html/skills/answer-me-with-html ~/.claude/skills/answer-me-with-html
 ```
 
@@ -118,7 +122,7 @@ Skill folders for other agents: Codex `~/.codex/skills/`, Cursor `~/.cursor/skil
 
 </details>
 
-No setup is needed after install. **We recommend turning on [always-on mode](#always-on-mode-recommended)**: the agent then adds a page to every conclusion, not only the hard ones. It takes one rule in your rules file.
+No setup is needed for local pages after install. To publish pages remotely, configure the service once in [Remote publishing](#remote-publishing). **We recommend turning on [always-on mode](#always-on-mode-recommended)**: the agent then adds a page to every conclusion, not only the hard ones. It takes one rule in your rules file.
 
 ## What you ask, what you get
 
@@ -291,7 +295,7 @@ Every render checks the parts a machine can check: sentence length, plain words,
 ## Development
 
 ```bash
-git clone https://github.com/QingYunA/answer-me-with-html.git && cd answer-me-with-html
+git clone https://github.com/debug-null/answer-me-with-html-remote.git && cd answer-me-with-html
 npm install
 npm test          # run the tests
 AM_E2E=1 npm test # also run end-to-end video tests (system TTS, Chrome, ffmpeg)
@@ -313,15 +317,15 @@ Ask questions, share pages you made, suggest features, or just say hi.
 - [LINUX DO](https://linux.do), a Chinese-language developer forum
 - [AtomGit](https://atomgit.com/weixin_43367137/answer-me-with-html)
 
-Found a bug? Please open a [GitHub issue](https://github.com/QingYunA/answer-me-with-html/issues).
+Found a bug? Please open a [GitHub issue](https://github.com/debug-null/answer-me-with-html-remote/issues).
 
 ## Star History
 
-<a href="https://star-history.com/#QingYunA/answer-me-with-html&Date">
+<a href="https://star-history.com/#debug-null/answer-me-with-html-remote&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=QingYunA/answer-me-with-html&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=QingYunA/answer-me-with-html&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=QingYunA/answer-me-with-html&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=debug-null/answer-me-with-html-remote&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=debug-null/answer-me-with-html-remote&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=debug-null/answer-me-with-html-remote&type=Date" />
   </picture>
 </a>
 

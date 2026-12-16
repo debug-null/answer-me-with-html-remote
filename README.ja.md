@@ -5,6 +5,10 @@
 <h1 align="center">Answer me with HTML</h1>
 
 <p align="center">
+  <i><a href="https://github.com/QingYunA/answer-me-with-html">QingYunA/answer-me-with-html</a> のフォークで、セルフホストのリモート公開、ログイン、ページ管理を追加したものです。</i>
+</p>
+
+<p align="center">
   <b>超高速&nbsp;&nbsp;|&nbsp;&nbsp;ASD-STE100&nbsp;&nbsp;|&nbsp;&nbsp;解説動画&nbsp;&nbsp;|&nbsp;&nbsp;1 ファイル・オフライン</b>
 </p>
 
@@ -17,8 +21,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/QingYunA/answer-me-with-html/releases"><img src="https://img.shields.io/github/v/release/QingYunA/answer-me-with-html?style=flat-square&logo=github&labelColor=16181d&color=2ea44f" alt="Release"></a>
-  <a href="https://github.com/QingYunA/answer-me-with-html/stargazers"><img src="https://img.shields.io/github/stars/QingYunA/answer-me-with-html?style=flat-square&logo=github&labelColor=16181d&color=2ea44f" alt="Stars"></a>
+  <a href="https://github.com/debug-null/answer-me-with-html-remote/releases"><img src="https://img.shields.io/github/v/release/debug-null/answer-me-with-html-remote?style=flat-square&logo=github&labelColor=16181d&color=2ea44f" alt="Release"></a>
+  <a href="https://github.com/debug-null/answer-me-with-html-remote/stargazers"><img src="https://img.shields.io/github/stars/debug-null/answer-me-with-html-remote?style=flat-square&logo=github&labelColor=16181d&color=2ea44f" alt="Stars"></a>
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20OpenCode%20%C2%B7%20Pi%20%C2%B7%20DeepSeek%20Harness-2ea44f?style=flat-square&labelColor=16181d" alt="Works with Claude Code, Codex, Cursor, OpenCode, Pi, DeepSeek Harness">
   <a href="https://www.theagenticleaderboard.com/alternatives/answer-me-with-html/"><img src="https://www.theagenticleaderboard.com/badges/new/answer-me-with-html.svg" alt="The New 100"></a>
   <a href="https://ko-fi.com/yunqing_love"><img src="https://img.shields.io/badge/Ko--fi-support-ff5e5b?style=flat-square&logo=kofi&logoColor=white&labelColor=16181d" alt="Support on Ko-fi"></a>
@@ -79,16 +83,16 @@ https://github.com/user-attachments/assets/d3063a28-5dfd-4c44-a562-be901c49b249
 
 これを Claude Code、Codex、Cursor、OpenCode などのエージェントに貼り付けてください。
 
-> Answer me with HTML をインストールして：https://raw.githubusercontent.com/QingYunA/answer-me-with-html/main/INSTALL.md を読んで、その手順に従ってください。
+> Answer me with HTML をインストールして：https://raw.githubusercontent.com/debug-null/answer-me-with-html-remote/main/INSTALL.md を読んで、その手順に従ってください。
 
-[INSTALL.md](INSTALL.md) はエージェント向けに書かれています。Claude Code にはプラグインを、ほかのエージェントにはスキルをインストールし、既存のインストールはそのまま残します。Node.js がないか 20 より古い場合を除いて、あなたには何も尋ねず、最後に TCP の 3 ウェイハンドシェイクのページで結果を確認してから、報告を 1 回行います。エージェントがリンクを開けない場合は、`npx -y skills add QingYunA/answer-me-with-html -g -y -a <your agent name>` を使ってください（Claude Code の場合は `-a claude-code`）。
+[INSTALL.md](INSTALL.md) はエージェント向けに書かれています。Claude Code にはプラグインを、ほかのエージェントにはスキルをインストールし、既存のインストールはそのまま残します。Node.js がないか 20 より古い場合を除いて、あなたには何も尋ねず、最後に TCP の 3 ウェイハンドシェイクのページで結果を確認してから、報告を 1 回行います。エージェントがリンクを開けない場合は、`npx -y skills add debug-null/answer-me-with-html-remote -g -y -a <your agent name>` を使ってください（Claude Code の場合は `-a claude-code`）。
 
 ### Claude Code のプラグイン
 
 Claude Code の中で次を実行します。
 
 ```
-/plugin marketplace add QingYunA/answer-me-with-html
+/plugin marketplace add debug-null/answer-me-with-html-remote
 /plugin install answer-me-with-html@answer-me-with-html
 ```
 
@@ -97,13 +101,13 @@ Claude Code の中で次を実行します。
 使っているプロファイル（同梱されているのは `web`）を指定して、ターミナルで次を実行します。
 
 ```bash
-dsh plugin --profile web add github:QingYunA/answer-me-with-html
+dsh plugin --profile web add github:debug-null/answer-me-with-html-remote
 ```
 
 ### 1 コマンドで
 
 ```bash
-npx skills add QingYunA/answer-me-with-html
+npx skills add debug-null/answer-me-with-html-remote
 ```
 
 どのエージェントにインストールするかを尋ねられます。インストーラーの [vercel-labs/skills](https://github.com/vercel-labs/skills) は 70 以上のエージェントに対応しています。
@@ -114,7 +118,7 @@ npx skills add QingYunA/answer-me-with-html
 `skills/answer-me-with-html` フォルダーを、エージェントのスキルフォルダーにコピーします。Claude Code の場合：
 
 ```bash
-git clone --depth 1 https://github.com/QingYunA/answer-me-with-html.git /tmp/answer-me-with-html
+git clone --depth 1 https://github.com/debug-null/answer-me-with-html-remote.git /tmp/answer-me-with-html
 cp -R /tmp/answer-me-with-html/skills/answer-me-with-html ~/.claude/skills/answer-me-with-html
 ```
 
@@ -122,7 +126,7 @@ cp -R /tmp/answer-me-with-html/skills/answer-me-with-html ~/.claude/skills/answe
 
 </details>
 
-インストール後の設定は不要です。**[常時モード](#常時モード推奨)をオンにすることをおすすめします**。そうすると、難しい質問だけでなく、すべての結論にエージェントがページを添えるようになります。必要なのは、ルールファイルに 1 つのルールを書くことだけです。
+インストール後、ローカルページには設定は不要です。リモート公開する場合は、[リモート公開](#リモート公開)でサービスを一度だけ設定します。**[常時モード](#常時モード推奨)をオンにすることをおすすめします**。そうすると、難しい質問だけでなく、すべての結論にエージェントがページを添えるようになります。必要なのは、ルールファイルに 1 つのルールを書くことだけです。
 
 ## 質問すると返ってくるもの
 
@@ -295,7 +299,7 @@ SYN_RCVD -> *ESTABLISHED: get ACK
 ## 開発
 
 ```bash
-git clone https://github.com/QingYunA/answer-me-with-html.git && cd answer-me-with-html
+git clone https://github.com/debug-null/answer-me-with-html-remote.git && cd answer-me-with-html
 npm install
 npm test          # run the tests
 AM_E2E=1 npm test # also run end-to-end video tests (system TTS, Chrome, ffmpeg)
@@ -317,15 +321,15 @@ npm run snapshot  # compare rendered HTML with origin/main (refactors must not c
 - [LINUX DO](https://linux.do)、中国語の開発者フォーラム
 - [AtomGit](https://atomgit.com/weixin_43367137/answer-me-with-html)
 
-バグを見つけたら、[GitHub issue](https://github.com/QingYunA/answer-me-with-html/issues) を作成してください。
+バグを見つけたら、[GitHub issue](https://github.com/debug-null/answer-me-with-html-remote/issues) を作成してください。
 
 ## Star History
 
-<a href="https://star-history.com/#QingYunA/answer-me-with-html&Date">
+<a href="https://star-history.com/#debug-null/answer-me-with-html-remote&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=QingYunA/answer-me-with-html&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=QingYunA/answer-me-with-html&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=QingYunA/answer-me-with-html&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=debug-null/answer-me-with-html-remote&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=debug-null/answer-me-with-html-remote&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=debug-null/answer-me-with-html-remote&type=Date" />
   </picture>
 </a>
 

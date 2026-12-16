@@ -1,7 +1,7 @@
 {
   "name": "answer-me-with-html",
   "version": "0.6.4",
-  "description": "Answer hard questions with a one-page HTML: the model writes a short Markdown draft; the bundled CLI handles templates, SVG auto-layout and an STE controlled-writing check.",
+  "description": "Answer with a one-page HTML explainer, then publish it to a self-hosted remote page service.",
   "icon": "./docs/logo.svg",
   "type": "module",
   "main": "index.js",
@@ -54,11 +54,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/QingYunA/answer-me-with-html.git"
+    "url": "git+https://github.com/debug-null/answer-me-with-html-remote.git"
   },
-  "homepage": "https://github.com/QingYunA/answer-me-with-html#readme",
+  "homepage": "https://github.com/debug-null/answer-me-with-html-remote#readme",
   "bugs": {
-    "url": "https://github.com/QingYunA/answer-me-with-html/issues"
+    "url": "https://github.com/debug-null/answer-me-with-html-remote/issues"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

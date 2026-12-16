@@ -1,12 +1,12 @@
 {
   "name": "answer-me-with-html",
-  "description": "Answer hard questions with a one-page HTML: the model writes a short Markdown draft; the bundled CLI handles templates, SVG auto-layout and an STE controlled-writing check.",
+  "description": "Answer with a one-page HTML explainer, then publish it to a self-hosted remote page service.",
   "version": "0.6.4",
   "author": {
-    "name": "QingYunA"
+    "name": "debug-null"
   },
-  "homepage": "https://github.com/QingYunA/answer-me-with-html",
-  "repository": "https://github.com/QingYunA/answer-me-with-html",
+  "homepage": "https://github.com/debug-null/answer-me-with-html-remote",
+  "repository": "https://github.com/debug-null/answer-me-with-html-remote",
   "license": "MIT",
   "keywords": [
     "html",
